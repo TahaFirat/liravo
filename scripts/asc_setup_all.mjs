@@ -96,8 +96,16 @@ const INFO_LOCALIZATIONS = {
   },
 };
 
+const TARGET_VERSION = '1.1.0';
+
 const VERSION_LOCALIZATIONS = {
   tr: {
+    whatsNew: [
+      '• Yeni PDF & Makale AI Okuyucu: Cihazından kendi PDF veya metin dosyanı ekle, herhangi bir cümleye dokunarak anlık çeviri, "Ne Anlatıyor?" bağlam açıklaması, otomatik deyim algılama ve bölüm özeti al.',
+      '• Doğal Erkek Stüdyo Sesleri: Türkçe ve İngilizce için gelişmiş doğal erkek ses motoru eklendi.',
+      '• Zengin Keşfet Kataloğu: Teknoloji, Dünya, Bilim, Ekonomi, Kültür ve Spor kategorileri güncel içeriklerle dolduruldu.',
+      '• Native iOS Arayüz İyileştirmeleri: Sabit üst bar, kusursuz çentik/güvenli alan hizalaması, Konuş ve Kelimelerim ekran düzeni iyileştirmeleri.',
+    ].join('\n'),
     description: [
       'Liravo, İngilizce, İspanyolca, Almanca ve Japonca dillerini günde yalnızca 15 dakikalık sakin, reklamsız ve odaklı bir akışla doğal biçimde öğrenmeni sağlar.',
       '',
@@ -115,6 +123,12 @@ const VERSION_LOCALIZATIONS = {
     marketingUrl: SUPPORT_URL,
   },
   'en-US': {
+    whatsNew: [
+      '• New AI PDF & Article Reader: Upload your own PDF or TXT files on-device or paste any article. Tap any sentence for instant translation, contextual explanation, auto-detected idioms, and chapter summaries.',
+      '• Natural Studio Male Voices: Upgraded Turkish & English natural studio narration engine.',
+      '• Expanded Explore Catalog: Populated Technology, World, Science, Business, Culture, and Sport with rich bilingual articles plus live feeds.',
+      '• Native iOS Shell & Layout Polish: Locked native header under Dynamic Island, refined Speaking composer & Vocabulary Undo spacing.',
+    ].join('\n'),
     description: [
       'Liravo helps you acquire English, Spanish, German, and Japanese naturally in just 15 calm, ad-free minutes a day.',
       '',
@@ -192,14 +206,54 @@ async function syncAppMetadataAndScreenshots(app, replaceScreenshots = false) {
     console.warn('[ASC] Content rights note:', e.message);
   }
 
-  // 2. Configure Primary (EDUCATION) & Secondary (BOOKS) Categories + AppInfo Localizations
+  // 2. Find or Create editable App Store Version (1.1.0) BEFORE updating appInfo
+  const versions = await asc('GET', `/apps/${appId}/appStoreVersions?filter[platform]=IOS`);
+  let editableVer = (versions.data || []).find((v) =>
+    ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED'].includes(v.attributes?.appStoreState)
+  );
+
+  if (!editableVer) {
+    console.log(`[ASC] Creating new iOS App Store Version ${TARGET_VERSION}...`);
+    const createdVer = await asc('POST', '/appStoreVersions', {
+      data: {
+        type: 'appStoreVersions',
+        attributes: {
+          platform: 'IOS',
+          versionString: TARGET_VERSION,
+          copyright: '© 2026 Taha Fırat',
+          releaseType: 'AFTER_APPROVAL',
+        },
+        relationships: {
+          app: { data: { type: 'apps', id: appId } },
+        },
+      },
+    });
+    editableVer = createdVer.data;
+    console.log(`[ASC] Created version ${TARGET_VERSION} (id=${editableVer.id})`);
+  }
+
+  const versionId = editableVer.id;
+  console.log(`[ASC] Editable version: ${versionId} (${editableVer.attributes.versionString}, state=${editableVer.attributes.appStoreState})`);
+
+  await asc('PATCH', `/appStoreVersions/${versionId}`, {
+    data: {
+      type: 'appStoreVersions',
+      id: versionId,
+      attributes: {
+        versionString: TARGET_VERSION,
+        copyright: '© 2026 Taha Fırat',
+        releaseType: 'AFTER_APPROVAL',
+      },
+    },
+  });
+
+  // 3. Configure Primary (EDUCATION) & Secondary (BOOKS) Categories + AppInfo Localizations (only if an editable appInfo exists)
   const appInfos = await asc('GET', `/apps/${appId}/appInfos`);
-  const editableInfo =
-    (appInfos.data || []).find((i) =>
-      ['PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', 'DEVELOPER_REJECTED', 'REJECTED'].includes(
-        i.attributes?.appStoreState
-      )
-    ) || appInfos.data?.[0];
+  const editableInfo = (appInfos.data || []).find((i) =>
+    ['PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', 'DEVELOPER_REJECTED', 'REJECTED'].includes(
+      i.attributes?.appStoreState
+    )
+  );
 
   if (editableInfo) {
     try {
@@ -244,7 +298,7 @@ async function syncAppMetadataAndScreenshots(app, replaceScreenshots = false) {
       }
     }
 
-    // 3. Age Rating Declaration (Apple 2026 complete 4+ schema — all NONE / false)
+    // Age Rating Declaration (Apple 2026 complete 4+ schema — all NONE / false)
     try {
       const ageRes = await asc('GET', `/appInfos/${editableInfo.id}/ageRatingDeclaration`);
       const ageId = ageRes.data?.id;
@@ -285,32 +339,9 @@ async function syncAppMetadataAndScreenshots(app, replaceScreenshots = false) {
     } catch (e) {
       console.warn('[ASC] Age rating note:', e.message);
     }
+  } else {
+    console.log('[ASC] AppInfo already approved/live; skipping locked appInfo edits.');
   }
-
-  // 4. Find editable App Store Version (1.0.0)
-  const versions = await asc('GET', `/apps/${appId}/appStoreVersions?filter[platform]=IOS`);
-  const editableVer =
-    (versions.data || []).find((v) =>
-      ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED'].includes(v.attributes?.appStoreState)
-    ) || versions.data?.[0];
-
-  if (!editableVer) {
-    throw new Error('No editable App Store Version found.');
-  }
-  const versionId = editableVer.id;
-  console.log(`[ASC] Editable version: ${versionId} (${editableVer.attributes.versionString}, state=${editableVer.attributes.appStoreState})`);
-
-  await asc('PATCH', `/appStoreVersions/${versionId}`, {
-    data: {
-      type: 'appStoreVersions',
-      id: versionId,
-      attributes: {
-        versionString: '1.0.0',
-        copyright: '© 2026 Taha Fırat',
-        releaseType: 'AFTER_APPROVAL',
-      },
-    },
-  });
 
   // 5. Version Localizations (TR & en-US) + Screenshots
   const existingVerLocs = await asc('GET', `/appStoreVersions/${versionId}/appStoreVersionLocalizations`);

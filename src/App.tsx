@@ -825,7 +825,7 @@ export function App() {
               className="pt-3 flex items-center justify-between text-[12px] font-semibold"
               style={{ borderTop: `1px solid ${activeTheme.border}`, color: activeTheme.mute }}
             >
-              <span>Liravo v1.0</span>
+              <span>Liravo v1.1</span>
               <div className="flex items-center gap-3">
                 <a
                   href="https://tahafirat.github.io/liravo/privacy.html"
