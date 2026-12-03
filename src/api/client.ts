@@ -372,6 +372,16 @@ export const sarmalApi = {
     return next.user;
   },
 
+  async restoreSeedVault(lang: LangCode): Promise<VaultItem[]> {
+    const seeds = SEED_CHUNKS.filter((s) => s.chunk.lang === lang);
+    const restored: VaultItem[] = [];
+    for (const entry of seeds) {
+      const saved = await this.saveChunkToVault(entry.chunk);
+      restored.push(saved.item);
+    }
+    return restored;
+  },
+
   analyzeCoverageLocal(text: string, lang: LangCode, knownChunks: string[], targetNew: string[]) {
     return evaluateComprehensibleCoverage(text, lang, knownChunks, targetNew);
   },

@@ -527,7 +527,10 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
   const progressPct = Math.round(((safeIdx + 1) / Math.max(1, podcast.segments.length)) * 100);
 
   return (
-    <div className="h-[calc(100dvh-96px)] min-h-[480px] flex flex-col gap-2.5 overflow-visible pt-1">
+    <div
+      className="h-full min-h-0 flex flex-col gap-2.5 overflow-visible"
+      style={{ paddingTop: 'calc(var(--safe-top, 0px) + 8px)' }}
+    >
       {/* Immersive Responsive Player Header (Zero Title Crushing on 360px Mobile!) */}
       <div className="shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">

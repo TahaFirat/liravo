@@ -20,7 +20,12 @@ interface LiravoAudioPluginInterface {
   stop(): Promise<void>;
 }
 
+interface LiravoHttpPluginInterface {
+  fetchText(options: { url: string }): Promise<{ text: string; status: number }>;
+}
+
 const LiravoAudio = registerPlugin<LiravoAudioPluginInterface>('LiravoAudio');
+const LiravoHttp = registerPlugin<LiravoHttpPluginInterface>('LiravoHttp');
 
 export function isNativeApp(): boolean {
   try {
@@ -384,4 +389,190 @@ export async function importCustomTextSmart(params: {
     introTr: '',
     segments,
   };
+}
+
+const NATIVE_RSS_CACHE_KEY = 'liravo_native_rss_v1';
+const NATIVE_RSS_TTL_MS = 20 * 60_000;
+
+const NATIVE_RSS_FEEDS: Array<{
+  url: string;
+  category: 'tech' | 'world' | 'science';
+  sourceLabel: string;
+  fallbackImg: string;
+  level: CefrLevel;
+}> = [
+  {
+    url: 'https://feeds.bbci.co.uk/news/technology/rss.xml',
+    category: 'tech',
+    sourceLabel: 'BBC Tech',
+    fallbackImg: REAL_PHOTOS.city,
+    level: 'B1',
+  },
+  {
+    url: 'https://feeds.bbci.co.uk/news/world/rss.xml',
+    category: 'world',
+    sourceLabel: 'BBC World',
+    fallbackImg: REAL_PHOTOS.kyoto,
+    level: 'B1',
+  },
+  {
+    url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml',
+    category: 'science',
+    sourceLabel: 'BBC Science',
+    fallbackImg: REAL_PHOTOS.space,
+    level: 'B2',
+  },
+];
+
+function stripXmlTags(s: string): string {
+  return s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Fetches live BBC RSS feeds directly from iOS via native URLSession (`LiravoHttp`)
+ * with zero CORS errors, translates headlines & lead sentences to Turkish,
+ * and caches results for 20 minutes. Always returns [] gracefully if offline.
+ */
+export async function fetchLiveRssNewsNative(forceRefresh = false): Promise<BilingualPodcast[]> {
+  if (!isNativeApp()) return [];
+
+  if (!forceRefresh) {
+    try {
+      const raw = localStorage.getItem(NATIVE_RSS_CACHE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw) as { ts: number; items: BilingualPodcast[] };
+        if (Date.now() - cached.ts < NATIVE_RSS_TTL_MS && Array.isArray(cached.items) && cached.items.length > 0) {
+          return cached.items;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  const rawEntries: Array<{
+    titleEn: string;
+    descEn: string;
+    link: string;
+    img: string;
+    category: 'tech' | 'world' | 'science';
+    sourceLabel: string;
+    level: CefrLevel;
+  }> = [];
+
+  await Promise.all(
+    NATIVE_RSS_FEEDS.map(async (feed) => {
+      try {
+        const res = await LiravoHttp.fetchText({ url: feed.url });
+        if (!res?.text || res.status >= 400) return;
+        const doc = new DOMParser().parseFromString(res.text, 'text/xml');
+        const items = Array.from(doc.querySelectorAll('item')).slice(0, 3);
+        for (const item of items) {
+          const titleEn = stripXmlTags(item.querySelector('title')?.textContent || '');
+          const descEn = stripXmlTags(item.querySelector('description')?.textContent || '');
+          const link = (item.querySelector('link')?.textContent || '').trim();
+          const thumb =
+            item.getElementsByTagName('media:thumbnail')[0]?.getAttribute('url') ||
+            item.getElementsByTagName('media:content')[0]?.getAttribute('url') ||
+            feed.fallbackImg;
+          if (titleEn.length >= 12 && descEn.length >= 18) {
+            rawEntries.push({
+              titleEn,
+              descEn,
+              link,
+              img: thumb.startsWith('http') ? thumb : feed.fallbackImg,
+              category: feed.category,
+              sourceLabel: feed.sourceLabel,
+              level: feed.level,
+            });
+          }
+        }
+      } catch {
+        // ignore single feed error
+      }
+    })
+  );
+
+  if (rawEntries.length === 0) return [];
+
+  // Batch translate all titles + descriptions in 1 fast HTTPS call
+  const batchLines: string[] = [];
+  for (const e of rawEntries) {
+    batchLines.push(e.titleEn);
+    batchLines.push(e.descEn);
+  }
+
+  let translated: string[] = [];
+  try {
+    const url = new URL('https://translate.googleapis.com/translate_a/single');
+    url.searchParams.set('client', 'gtx');
+    url.searchParams.set('sl', 'en');
+    url.searchParams.set('tl', 'tr');
+    url.searchParams.set('dt', 't');
+    url.searchParams.set('q', batchLines.join('\n'));
+    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(5500) });
+    if (res.ok) {
+      const data = (await res.json()) as Array<Array<[string, string]>>;
+      const lines = data[0]
+        .map((p) => p[0])
+        .join('')
+        .split('\n')
+        .map((s) => s.trim());
+      if (lines.length === batchLines.length) translated = lines;
+    }
+  } catch {
+    // fallback to English text if translate unavailable
+  }
+
+  const podcasts: BilingualPodcast[] = rawEntries.map((entry, idx) => {
+    const titleTr = translated[idx * 2] || entry.titleEn;
+    const descTr = translated[idx * 2 + 1] || entry.descEn;
+    const kp1 = extractKeyPhraseLocal(entry.titleEn);
+    const kp2 = extractKeyPhraseLocal(entry.descEn);
+
+    return {
+      id: `native-rss-${entry.category}-${idx}-${entry.titleEn.slice(0, 18).replace(/\W+/g, '').toLowerCase()}`,
+      lang: 'en',
+      level: entry.level,
+      title: titleTr,
+      titleTarget: entry.titleEn,
+      subtitle: `${entry.sourceLabel} · Canlı`,
+      durationMin: 2,
+      category: entry.category,
+      isLiveNews: true,
+      sourceLabel: entry.sourceLabel,
+      sourceUrl: entry.link || undefined,
+      publishedAt: 'Bugün',
+      coverImage: entry.img,
+      introTr: '',
+      segments: [
+        {
+          id: `nrss-${idx}-1`,
+          chapter: 'Manşet',
+          targetText: entry.titleEn.endsWith('.') ? entry.titleEn : `${entry.titleEn}.`,
+          turkishText: titleTr,
+          keyPhrase: kp1,
+          keyPhraseTr: titleTr.split(' ').slice(0, 4).join(' '),
+          noteTr: `${entry.sourceLabel} canlı manşet.`,
+        },
+        {
+          id: `nrss-${idx}-2`,
+          chapter: 'Özet',
+          targetText: entry.descEn,
+          turkishText: descTr,
+          keyPhrase: kp2,
+          keyPhraseTr: descTr.split(' ').slice(0, 4).join(' '),
+          noteTr: 'Güncel haber özeti.',
+        },
+      ],
+    };
+  });
+
+  try {
+    localStorage.setItem(NATIVE_RSS_CACHE_KEY, JSON.stringify({ ts: Date.now(), items: podcasts }));
+  } catch {
+    // ignore quota
+  }
+
+  return podcasts;
 }

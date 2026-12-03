@@ -1,4 +1,4 @@
-const CACHE_NAME = 'liravo-offline-v1';
+const CACHE_NAME = 'liravo-offline-v2';
 const ASSETS = ['/', '/manifest.json'];
 
 self.addEventListener('install', (event) => {

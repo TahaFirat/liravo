@@ -36,6 +36,7 @@ interface SavedScreenProps {
   onDeleteWord: (id: string) => Promise<void>;
   onToggleStar: (item: VaultItem) => Promise<void>;
   onRecallGrade: (item: VaultItem, grade: 'again' | 'hard' | 'good') => Promise<void>;
+  onRestoreSamples?: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
@@ -292,6 +293,7 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
   onDeleteWord,
   onToggleStar,
   onRecallGrade,
+  onRestoreSamples,
   onNotify,
 }) => {
   const [search, setSearch] = useState('');
@@ -910,10 +912,37 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
       {/* Unified Compact Swipeable Word List */}
       {visibleWords.length === 0 ? (
         <div
-          className="p-7 rounded-2xl text-center text-[14px] font-semibold"
+          className="p-7 rounded-2xl text-center space-y-3"
           style={{ background: theme.card, color: theme.mute, border: `1px solid ${theme.border}` }}
         >
-          Eşleşen kelime yok.
+          <div className="text-[14.5px] font-bold" style={{ color: theme.ink }}>
+            {vault.length === 0 ? 'Kelime listen henüz boş' : 'Eşleşen kelime yok'}
+          </div>
+          <p className="text-[12.5px] m-0 leading-relaxed" style={{ color: theme.mute }}>
+            {vault.length === 0
+              ? 'Hikâyelerde veya PDF okuyucuda dokunduğun kelimeler burada toplanır.'
+              : 'Arama filtresini temizleyebilir veya yeni kelime ekleyebilirsin.'}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-bold border-0 cursor-pointer"
+              style={{ background: theme.accent, color: theme.accentInk }}
+            >
+              <Plus size={14} /> Kelime Ekle
+            </button>
+            {vault.length === 0 && onRestoreSamples && (
+              <button
+                type="button"
+                onClick={onRestoreSamples}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-bold border-0 cursor-pointer"
+                style={{ background: theme.surface, color: theme.ink }}
+              >
+                <Sparkles size={13} /> Örnekleri Yükle
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div
@@ -963,17 +992,22 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
         </div>
       )}
 
-      {/* Instant Floating Undo Bar after Swipe-to-Delete */}
+      {/* Instant Floating Undo Bar after Swipe-to-Delete (Always Strictly Above Floating Dock!) */}
       {undoItem && (
         <div
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-3 text-[13.5px] font-bold"
-          style={{ background: theme.ink, color: theme.bg }}
+          data-testid="undo-snackbar"
+          className="fixed left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full shadow-2xl flex items-center gap-2.5 text-[13px] font-bold max-w-[calc(100%-24px)]"
+          style={{
+            background: theme.ink,
+            color: theme.bg,
+            bottom: 'calc(max(10px, var(--safe-bottom, 0px)) + 68px)',
+          }}
         >
-          <span className="max-w-[180px] truncate">“{undoItem.chunkText}” silindi</span>
+          <span className="max-w-[185px] truncate">“{undoItem.chunkText}” silindi</span>
           <button
             type="button"
             onClick={handleUndoDelete}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12.5px] font-bold border-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[12.5px] font-bold border-0 cursor-pointer whitespace-nowrap shrink-0"
             style={{ background: theme.accent, color: theme.accentInk }}
           >
             <RotateCcw size={12} /> Geri Al

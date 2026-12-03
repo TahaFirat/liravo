@@ -11,7 +11,12 @@ import type {
 import { LANG_META, THEMES } from '../shared/themes.js';
 import { getPodcastsForLang, type BilingualPodcast } from '../shared/podcasts.js';
 import { sarmalApi } from './api/client.js';
-import { importCustomTextSmart, isNativeApp, syncNativeStatusBar } from './native/liravoNative.js';
+import {
+  fetchLiveRssNewsNative,
+  importCustomTextSmart,
+  isNativeApp,
+  syncNativeStatusBar,
+} from './native/liravoNative.js';
 import { useSpeech } from './hooks/useSpeech.js';
 import { useNaturalAudio, type VoicePreset } from './hooks/useNaturalAudio.js';
 import { LiquidGlassNavbar, type CleanTabId } from './components/LiquidGlassNavbar.js';
@@ -22,6 +27,8 @@ import { HomeScreen, type ResumeProgress } from './screens/HomeScreen.js';
 import { PodcastPlayerScreen } from './screens/PodcastPlayerScreen.js';
 import { VoicePracticeScreen } from './screens/VoicePracticeScreen.js';
 import { SavedScreen } from './screens/SavedScreen.js';
+import { DocumentReaderScreen } from './screens/DocumentReaderScreen.js';
+import { SAMPLE_READER_DOCUMENTS, type UserDocument } from './utils/smartPhraseAnalyzer.js';
 
 const THEME_KEYS: ThemeId[] = ['paper', 'night', 'botanic', 'swiss'];
 const LANG_KEYS: LangCode[] = ['en', 'es', 'de', 'ja'];
@@ -40,6 +47,7 @@ const MALE_STUDIO_VOICES: Array<{
 const LS_GOAL_KEY = 'sarmal_daily_goal_min';
 const LS_RESUME_KEY = 'sarmal_resume_v1';
 const LS_CUSTOM_TEXTS_KEY = 'sarmal_custom_texts_v1';
+const LS_USER_DOCS_KEY = 'liravo_user_docs_v1';
 
 function readJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -76,6 +84,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<CleanTabId>(0);
   const [sleepView, setSleepView] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [readerOpen, setReaderOpen] = useState(false);
 
   const [dailyGoalMinutes, setDailyGoalMinutes] = useState<number>(() =>
     readJsonStorage<number>(LS_GOAL_KEY, 15)
@@ -85,6 +94,9 @@ export function App() {
   );
   const [customPodcasts, setCustomPodcasts] = useState<BilingualPodcast[]>(() =>
     readJsonStorage<BilingualPodcast[]>(LS_CUSTOM_TEXTS_KEY, [])
+  );
+  const [userDocs, setUserDocs] = useState<UserDocument[]>(() =>
+    readJsonStorage<UserDocument[]>(LS_USER_DOCS_KEY, [])
   );
   const [playerStartSegIdx, setPlayerStartSegIdx] = useState<number>(0);
   const [autoStartQuiz, setAutoStartQuiz] = useState<boolean>(false);
@@ -109,7 +121,25 @@ export function App() {
     async (targetLang: LangCode, refresh = false) => {
       const localCurated = getPodcastsForLang(targetLang);
       setPodcasts(localCurated);
-      if (targetLang !== 'en' || isNativeApp()) return;
+      if (targetLang !== 'en') return;
+
+      if (isNativeApp()) {
+        setLoadingLiveNews(true);
+        try {
+          const liveNative = await fetchLiveRssNewsNative(refresh);
+          if (liveNative.length > 0) {
+            setPodcasts([...liveNative, ...localCurated]);
+            if (refresh) {
+              showToast(`${liveNative.length} canlı haber güncellendi`);
+            }
+          }
+        } catch {
+          // stay on rich curated offline catalog
+        } finally {
+          setLoadingLiveNews(false);
+        }
+        return;
+      }
 
       setLoadingLiveNews(true);
       try {
@@ -125,7 +155,7 @@ export function App() {
           }
         }
       } catch {
-        // stay on local stories offline
+        // stay on rich local stories & curated news offline
       } finally {
         setLoadingLiveNews(false);
       }
@@ -302,6 +332,45 @@ export function App() {
     }
   };
 
+  const handleRestoreSampleWords = async () => {
+    const restored = await sarmalApi.restoreSeedVault(lang);
+    if (restored.length > 0) {
+      setData((prev) => (prev ? { ...prev, vault: [...restored, ...prev.vault] } : prev));
+      showToast(`${restored.length} örnek kelime yüklendi`);
+    }
+  };
+
+  const handleAddUserDoc = (doc: UserDocument) => {
+    setUserDocs((prev) => {
+      const next = [doc, ...prev.filter((d) => d.id !== doc.id)].slice(0, 20);
+      try {
+        localStorage.setItem(LS_USER_DOCS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteUserDoc = (docId: string) => {
+    setUserDocs((prev) => {
+      const next = prev.filter((d) => d.id !== docId);
+      try {
+        localStorage.setItem(LS_USER_DOCS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota
+      }
+      return next;
+    });
+    showToast('Belge silindi');
+  };
+
+  const handleOpenReader = () => {
+    audio.stop();
+    setSleepView(false);
+    setReaderOpen(true);
+  };
+
   const handleToggleStar = async (item: VaultItem) => {
     const updated = await sarmalApi.togglePin(item);
     setData((prev) =>
@@ -389,7 +458,7 @@ export function App() {
 
   if (!data || !activePodcast) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center">
+      <div className="fixed inset-0 flex items-center justify-center">
         <div className="f-head text-lg opacity-70">Liravo</div>
       </div>
     );
@@ -406,208 +475,243 @@ export function App() {
     )
   );
   const streakDays = Math.max(1, data.user.weeklyDaysDone.length);
+  const totalDocumentsCount = userDocs.length + SAMPLE_READER_DOCUMENTS.length;
+  const isFixedViewportTab = activeTab === 2 || activeTab === 3;
 
   return (
     <div
-      className="min-h-[100dvh] flex flex-col transition-colors duration-300"
+      className="fixed inset-0 flex flex-col overflow-hidden transition-colors duration-300"
       style={{ background: activeTheme.bg, color: activeTheme.ink }}
     >
-      {/* Single-Layer Context-Aware Top Bar (Zero Double-Stacked Headers; Hidden in Immersive Player) */}
-      {activeTab !== 2 && (
-        <header
-          className={`w-full ${activeTab === 1 ? 'max-w-5xl' : 'max-w-2xl'} mx-auto px-4 pt-3.5 pb-2 flex items-center justify-between gap-3 transition-all`}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setSleepView(false);
-              setAutoStartQuiz(false);
-              setActiveTab(0);
-            }}
-            className="flex items-center gap-2.5 bg-transparent border-0 p-0 cursor-pointer text-left min-w-0"
-          >
-            <SarmalLogo
-              accent={activeTheme.accent}
-              accentInk={activeTheme.accentInk}
-              size={activeTab === 0 ? 34 : 28}
-            />
-            {activeTab === 0 ? (
-              <div className="min-w-0 leading-tight">
-                <div className="text-[11px] font-semibold tracking-wide truncate" style={{ color: activeTheme.mute }}>
-                  {formatTodayShortTr()}
-                </div>
-                <h1 className="f-head text-[20px] sm:text-[23px] leading-tight m-0 truncate" style={{ color: activeTheme.ink }}>
-                  {getGreetingTr()}
-                </h1>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 min-w-0">
-                <h1 className="f-head text-[20px] sm:text-[23px] leading-none m-0 truncate" style={{ color: activeTheme.ink }}>
-                  {activeTab === 1 ? 'Keşfet' : activeTab === 3 ? 'Konuş' : 'Kelimelerim'}
-                </h1>
-                {activeTab === 4 && (
-                  <span
-                    className="f-mono text-[11.5px] px-2 py-0.5 rounded-full shrink-0"
-                    style={{ background: activeTheme.surface, color: activeTheme.mute }}
-                  >
-                    {data.vault.length}
-                  </span>
-                )}
-              </div>
-            )}
-          </button>
-
-          <button
-            type="button"
-            aria-label="Ses ve ayarlar"
-            onClick={() => setSettingsOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95 shrink-0 card-elevated"
-            style={{
-              background: activeTheme.card,
-              color: activeTheme.ink,
-              border: `1px solid ${activeTheme.border}`,
-            }}
-          >
-            <span style={{ color: activeTheme.accent }}>{LANG_META[lang].shortLabel}</span>
-            <span className="opacity-25">·</span>
-            <span>{MALE_STUDIO_VOICES.find((v) => v.id === voicePreset)?.shortName ?? 'George'}</span>
-            <SlidersHorizontal size={13} className="opacity-65 ml-0.5" />
-          </button>
-        </header>
-      )}
-
-      {/* Main Content */}
-      <main
-        className={`flex-1 w-full ${activeTab === 1 ? 'max-w-5xl' : 'max-w-2xl'} mx-auto px-4 ${
-          activeTab === 2 ? 'pt-2 pb-20' : 'pt-1 pb-24'
-        } transition-all`}
-      >
-        {activeTab === 0 && (
-          <LandingScreen
-            theme={activeTheme}
-            podcasts={allPodcasts}
-            todayMinutes={todayMinutes}
-            dailyGoalMinutes={dailyGoalMinutes}
-            streakDays={streakDays}
-            savedWordCount={data.vault.length}
-            currentCefr={data.user.currentCefr}
-            doneListen={data.user.strands.inputMinutes >= 5}
-            doneSpeak={data.user.strands.outputMinutes >= 2}
-            doneQuiz={data.user.strands.languageFocusMinutes >= 2}
-            resumeProgress={resumeProgress}
-            onChangeDailyGoal={handleChangeDailyGoal}
-            onChangeCefr={handleChangeCefr}
-            onStartPodcast={handleStartPodcast}
-            onOpenExplore={() => setActiveTab(1)}
-            onOpenSpeak={() => {
-              audio.stop();
-              setAutoStartQuiz(false);
-              setActiveTab(3);
-            }}
-            onOpenQuickQuiz={handleOpenQuickQuiz}
-            onOpenWords={() => {
-              audio.stop();
-              setAutoStartQuiz(false);
-              setActiveTab(4);
-            }}
-            onImportCustomText={handleImportCustomText}
-          />
-        )}
-
-        {activeTab === 1 && (
-          <HomeScreen
-            theme={activeTheme}
-            lang={lang}
-            podcasts={allPodcasts}
-            loadingLiveNews={loadingLiveNews}
-            currentCefr={data.user.currentCefr}
-            onRefreshLiveNews={() => fetchPodcastsWithLive(lang, true)}
-            onStartPodcast={handleStartPodcast}
-            onImportCustomText={handleImportCustomText}
-          />
-        )}
-
-        {activeTab === 2 && (
-          <PodcastPlayerScreen
-            theme={activeTheme}
-            podcast={activePodcast}
-            voicePreset={voicePreset}
-            vault={data.vault}
-            initialSegmentIdx={playerStartSegIdx}
-            sleepDarkMode={sleepView}
-            loadingAudio={audio.loadingAudio}
-            ambientOn={audio.ambientOn}
-            onBackHome={() => {
-              setSleepView(false);
-              setActiveTab(0);
-            }}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onProgressChange={handleProgressChange}
-            onPlaySingle={audio.playClip}
-            onPlayStitchedSegment={audio.playStitchedSegment}
-            onPrefetchStitchedSegment={audio.prefetchStitchedSegment}
-            onWarmServerSegments={audio.warmServerSegments}
-            onUpdateMediaSession={audio.updateMediaSession}
-            onStopAudio={audio.stop}
-            onToggleAmbient={audio.toggleAmbient}
-            onSavePhrase={handleSavePhrase}
-            onLogListeningMinute={handleLogListening}
-            onNotify={showToast}
-          />
-        )}
-
-        {activeTab === 3 && (
-          <VoicePracticeScreen
-            theme={activeTheme}
-            lang={lang}
-            activeArticle={activePodcast}
-            episodes={data.episodes}
-            isListening={speechMic.isListening}
-            transcript={speechMic.transcript}
-            onStartListening={speechMic.startListening}
-            onStopListening={speechMic.stopListening}
-            onPlayNatural={(text) => {
-              audio.playClip(text, lang, 0.96);
-            }}
-            onSubmitTurn={handleVoiceTurn}
-            onNotify={showToast}
-          />
-        )}
-
-        {activeTab === 4 && (
-          <SavedScreen
-            theme={activeTheme}
-            lang={lang}
-            vault={data.vault}
-            autoStartQuiz={autoStartQuiz}
-            onConsumeAutoQuiz={() => setAutoStartQuiz(false)}
-            onPlayNatural={(text) => {
-              audio.playClip(text, lang, 0.96);
-            }}
-            onAddCustomWord={handleSavePhrase}
-            onUpdateWord={handleUpdateWord}
-            onDeleteWord={handleDeleteWord}
-            onToggleStar={handleToggleStar}
-            onRecallGrade={handleRecallGrade}
-            onNotify={showToast}
-          />
-        )}
-      </main>
-
-      {/* Floating Translucent Liquid Glass 5-Tab Navbar */}
-      <LiquidGlassNavbar
-        activeTab={activeTab}
-        theme={baseTheme}
-        forceDark={isSleepDark}
-        onSelectTab={(tab) => {
-          setAutoStartQuiz(false);
-          if (tab !== 2) setSleepView(false);
-          if (tab === 3 || tab === 4) {
+      {readerOpen ? (
+        <DocumentReaderScreen
+          theme={baseTheme}
+          lang={lang}
+          vault={data.vault}
+          documents={userDocs}
+          onAddDocument={handleAddUserDoc}
+          onDeleteDocument={handleDeleteUserDoc}
+          onSavePhrase={handleSavePhrase}
+          onPlayNatural={(text, langCode) => {
+            audio.playClip(text, langCode || lang, 0.96);
+          }}
+          onBack={() => {
             audio.stop();
-          }
-          setActiveTab(tab);
-        }}
-      />
+            setReaderOpen(false);
+          }}
+          onNotify={showToast}
+        />
+      ) : (
+        <>
+          {/* Pinned Native-App Header (NEVER scrolls under iPhone Dynamic Island / Status Bar!) */}
+          {activeTab !== 2 && (
+            <header
+              data-testid="app-header"
+              className={`shrink-0 w-full ${activeTab === 1 ? 'max-w-5xl' : 'max-w-2xl'} mx-auto px-4 pb-2 flex items-center justify-between gap-3 transition-all`}
+              style={{ paddingTop: 'calc(var(--safe-top, 0px) + 10px)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setSleepView(false);
+                  setAutoStartQuiz(false);
+                  setActiveTab(0);
+                }}
+                className="flex items-center gap-2.5 bg-transparent border-0 p-0 cursor-pointer text-left min-w-0"
+              >
+                <SarmalLogo
+                  accent={activeTheme.accent}
+                  accentInk={activeTheme.accentInk}
+                  size={activeTab === 0 ? 34 : 28}
+                />
+                {activeTab === 0 ? (
+                  <div className="min-w-0 leading-tight">
+                    <div className="text-[11px] font-semibold tracking-wide truncate" style={{ color: activeTheme.mute }}>
+                      {formatTodayShortTr()}
+                    </div>
+                    <h1 className="f-head text-[20px] sm:text-[23px] leading-tight m-0 truncate" style={{ color: activeTheme.ink }}>
+                      {getGreetingTr()}
+                    </h1>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h1 className="f-head text-[20px] sm:text-[23px] leading-none m-0 truncate" style={{ color: activeTheme.ink }}>
+                      {activeTab === 1 ? 'Keşfet' : activeTab === 3 ? 'Konuş' : 'Kelimelerim'}
+                    </h1>
+                    {activeTab === 4 && (
+                      <span
+                        className="f-mono text-[11.5px] px-2 py-0.5 rounded-full shrink-0"
+                        style={{ background: activeTheme.surface, color: activeTheme.mute }}
+                      >
+                        {data.vault.length}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </button>
+
+              <button
+                type="button"
+                aria-label="Ses ve ayarlar"
+                onClick={() => setSettingsOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95 shrink-0 card-elevated"
+                style={{
+                  background: activeTheme.card,
+                  color: activeTheme.ink,
+                  border: `1px solid ${activeTheme.border}`,
+                }}
+              >
+                <span style={{ color: activeTheme.accent }}>{LANG_META[lang].shortLabel}</span>
+                <span className="opacity-25">·</span>
+                <span>{MALE_STUDIO_VOICES.find((v) => v.id === voicePreset)?.shortName ?? 'George'}</span>
+                <SlidersHorizontal size={13} className="opacity-65 ml-0.5" />
+              </button>
+            </header>
+          )}
+
+          {/* Inner Native Scroll/Stage Viewport (Strict Clearance Above Floating Bottom Dock!) */}
+          <main
+            data-testid="app-main"
+            className={`flex-1 min-h-0 w-full ${activeTab === 1 ? 'max-w-5xl' : 'max-w-2xl'} mx-auto px-4 pt-1 transition-all ${
+              isFixedViewportTab ? 'overflow-hidden flex flex-col' : 'app-scroll'
+            }`}
+            style={{
+              paddingBottom: isFixedViewportTab
+                ? 'calc(max(10px, var(--safe-bottom, 0px)) + 70px)'
+                : 'calc(max(10px, var(--safe-bottom, 0px)) + 88px)',
+            }}
+          >
+            {activeTab === 0 && (
+              <LandingScreen
+                theme={activeTheme}
+                podcasts={allPodcasts}
+                todayMinutes={todayMinutes}
+                dailyGoalMinutes={dailyGoalMinutes}
+                streakDays={streakDays}
+                savedWordCount={data.vault.length}
+                documentCount={totalDocumentsCount}
+                currentCefr={data.user.currentCefr}
+                doneListen={data.user.strands.inputMinutes >= 5}
+                doneSpeak={data.user.strands.outputMinutes >= 2}
+                doneQuiz={data.user.strands.languageFocusMinutes >= 2}
+                resumeProgress={resumeProgress}
+                onChangeDailyGoal={handleChangeDailyGoal}
+                onChangeCefr={handleChangeCefr}
+                onStartPodcast={handleStartPodcast}
+                onOpenExplore={() => setActiveTab(1)}
+                onOpenSpeak={() => {
+                  audio.stop();
+                  setAutoStartQuiz(false);
+                  setActiveTab(3);
+                }}
+                onOpenQuickQuiz={handleOpenQuickQuiz}
+                onOpenWords={() => {
+                  audio.stop();
+                  setAutoStartQuiz(false);
+                  setActiveTab(4);
+                }}
+                onOpenReader={handleOpenReader}
+              />
+            )}
+
+            {activeTab === 1 && (
+              <HomeScreen
+                theme={activeTheme}
+                lang={lang}
+                podcasts={allPodcasts}
+                loadingLiveNews={loadingLiveNews}
+                currentCefr={data.user.currentCefr}
+                onRefreshLiveNews={() => fetchPodcastsWithLive(lang, true)}
+                onStartPodcast={handleStartPodcast}
+                onOpenReader={handleOpenReader}
+                onImportCustomText={handleImportCustomText}
+              />
+            )}
+
+            {activeTab === 2 && (
+              <PodcastPlayerScreen
+                theme={activeTheme}
+                podcast={activePodcast}
+                voicePreset={voicePreset}
+                vault={data.vault}
+                initialSegmentIdx={playerStartSegIdx}
+                sleepDarkMode={sleepView}
+                loadingAudio={audio.loadingAudio}
+                ambientOn={audio.ambientOn}
+                onBackHome={() => {
+                  setSleepView(false);
+                  setActiveTab(0);
+                }}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onProgressChange={handleProgressChange}
+                onPlaySingle={audio.playClip}
+                onPlayStitchedSegment={audio.playStitchedSegment}
+                onPrefetchStitchedSegment={audio.prefetchStitchedSegment}
+                onWarmServerSegments={audio.warmServerSegments}
+                onUpdateMediaSession={audio.updateMediaSession}
+                onStopAudio={audio.stop}
+                onToggleAmbient={audio.toggleAmbient}
+                onSavePhrase={handleSavePhrase}
+                onLogListeningMinute={handleLogListening}
+                onNotify={showToast}
+              />
+            )}
+
+            {activeTab === 3 && (
+              <VoicePracticeScreen
+                theme={activeTheme}
+                lang={lang}
+                activeArticle={activePodcast}
+                episodes={data.episodes}
+                isListening={speechMic.isListening}
+                transcript={speechMic.transcript}
+                onStartListening={speechMic.startListening}
+                onStopListening={speechMic.stopListening}
+                onPlayNatural={(text) => {
+                  audio.playClip(text, lang, 0.96);
+                }}
+                onSubmitTurn={handleVoiceTurn}
+                onNotify={showToast}
+              />
+            )}
+
+            {activeTab === 4 && (
+              <SavedScreen
+                theme={activeTheme}
+                lang={lang}
+                vault={data.vault}
+                autoStartQuiz={autoStartQuiz}
+                onConsumeAutoQuiz={() => setAutoStartQuiz(false)}
+                onPlayNatural={(text) => {
+                  audio.playClip(text, lang, 0.96);
+                }}
+                onAddCustomWord={handleSavePhrase}
+                onUpdateWord={handleUpdateWord}
+                onDeleteWord={handleDeleteWord}
+                onToggleStar={handleToggleStar}
+                onRecallGrade={handleRecallGrade}
+                onRestoreSamples={handleRestoreSampleWords}
+                onNotify={showToast}
+              />
+            )}
+          </main>
+
+          {/* Floating Translucent Liquid Glass 5-Tab Navbar */}
+          <LiquidGlassNavbar
+            activeTab={activeTab}
+            theme={baseTheme}
+            forceDark={isSleepDark}
+            onSelectTab={(tab) => {
+              setAutoStartQuiz(false);
+              if (tab !== 2) setSleepView(false);
+              if (tab === 3 || tab === 4) {
+                audio.stop();
+              }
+              setActiveTab(tab);
+            }}
+          />
+        </>
+      )}
 
       {/* Tactile iOS Bottom Sheet Settings */}
       {settingsOpen && (
@@ -616,8 +720,12 @@ export function App() {
           onClick={handleCloseSettings}
         >
           <div
-            className="w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[28px] p-5 pb-7 sm:pb-5 space-y-4 shadow-2xl max-h-[86vh] overflow-y-auto no-scrollbar sheet-rise"
-            style={{ background: activeTheme.card, color: activeTheme.ink }}
+            className="w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[28px] p-5 sm:pb-5 space-y-4 shadow-2xl max-h-[86vh] overflow-y-auto no-scrollbar sheet-rise"
+            style={{
+              background: activeTheme.card,
+              color: activeTheme.ink,
+              paddingBottom: 'calc(var(--safe-bottom, 0px) + 22px)',
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             <div

@@ -181,7 +181,7 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-2.5 h-[calc(100dvh-146px)] min-h-[420px]">
+    <div className="flex flex-col gap-2.5 h-full min-h-0">
       {/* Full-Width Scrollable Mission Selector Ribbon */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 py-0.5">
         {MISSIONS.map((m) => {

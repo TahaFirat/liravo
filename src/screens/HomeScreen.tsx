@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   FilePlus2,
@@ -7,6 +8,7 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { CefrLevel, LangCode, ThemeTokens } from '../../shared/types.js';
@@ -27,6 +29,7 @@ interface HomeScreenProps {
   currentCefr: CefrLevel;
   onRefreshLiveNews: () => void;
   onStartPodcast: (podcastId: string, sleepMode?: boolean, startSegmentIdx?: number) => void;
+  onOpenReader: () => void;
   onImportCustomText: (params: { title: string; text: string; level: CefrLevel }) => Promise<void>;
 }
 
@@ -63,6 +66,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   currentCefr,
   onRefreshLiveNews,
   onStartPodcast,
+  onOpenReader,
   onImportCustomText,
 }) => {
   const [filter, setFilter] = useState<FeedFilter>('all');
@@ -86,6 +90,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const briefing = useMemo(() => podcasts.find((p) => p.isBriefing), [podcasts]);
   const nonBriefing = useMemo(() => podcasts.filter((p) => !p.isBriefing), [podcasts]);
+  const visibleTabs = useMemo(
+    () =>
+      FEED_TABS.filter(
+        (t) => t.key === 'all' || lang === 'en' || nonBriefing.some((p) => p.category === t.key)
+      ),
+    [lang, nonBriefing]
+  );
   const worldStories = useMemo(
     () => nonBriefing.filter((p) => p.category === 'stories'),
     [nonBriefing]
@@ -163,7 +174,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           aria-label="Kategoriler"
           className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
         >
-          {FEED_TABS.map((cat) => {
+          {visibleTabs.map((cat) => {
             const active = filter === cat.key;
             return (
               <button
@@ -186,13 +197,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            aria-label="PDF ve Makale AI Okuyucu"
+            onClick={onOpenReader}
+            className="h-9 px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-[12px] font-bold border-0 cursor-pointer transition active:scale-95"
+            style={{
+              background: theme.dark ? 'rgba(167, 139, 250, 0.2)' : 'rgba(109, 40, 217, 0.12)',
+              color: theme.dark ? '#A78BFA' : '#6D28D9',
+            }}
+          >
+            <BookOpen size={14} />
+            <span>PDF</span>
+          </button>
+
+          <button
+            type="button"
             aria-label="Metin Ekle"
             onClick={() => setImportOpen(true)}
-            className="w-9 h-9 sm:w-auto sm:px-3.5 rounded-full inline-flex items-center justify-center gap-1.5 text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95"
+            className="w-9 h-9 sm:w-auto sm:px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95"
             style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
           >
             <FilePlus2 size={14} />
-            <span className="hidden sm:inline">Metin Ekle</span>
+            <span className="hidden sm:inline">Sesli Metin</span>
           </button>
 
           {lang === 'en' && (
@@ -300,6 +325,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Play size={16} fill="currentColor" className="shrink-0" />
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={onOpenReader}
+                className="w-full p-3.5 rounded-2xl text-left border-0 cursor-pointer flex items-center justify-between gap-3 transition active:scale-[0.99]"
+                style={{
+                  background: theme.dark ? 'rgba(167, 139, 250, 0.14)' : 'rgba(109, 40, 217, 0.08)',
+                  color: theme.ink,
+                  border: `1px solid ${theme.dark ? 'rgba(167, 139, 250, 0.3)' : 'rgba(109, 40, 217, 0.2)'}`,
+                }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ background: theme.dark ? '#A78BFA' : '#6D28D9', color: '#FFFFFF' }}
+                  >
+                    <Sparkles size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[14px] font-bold leading-snug truncate">
+                      PDF & Makale AI Okuyucu
+                    </div>
+                    <div className="text-[12px] truncate" style={{ color: theme.mute }}>
+                      The Great Gatsby.pdf · Kendi PDF veya yazını ekle
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight size={16} className="shrink-0 opacity-65" />
+              </button>
 
               {sidePicks.map((item) => (
                 <article
@@ -579,12 +633,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => !importing && setImportOpen(false)}
         >
-          <form
-            onSubmit={handleSubmitImport}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] p-5 pb-7 sm:pb-5 space-y-3.5 shadow-2xl sheet-rise"
-            style={{ background: theme.card, color: theme.ink }}
-          >
+            <form
+              onSubmit={handleSubmitImport}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] p-5 sm:pb-5 space-y-3.5 shadow-2xl sheet-rise"
+              style={{
+                background: theme.card,
+                color: theme.ink,
+                paddingBottom: 'calc(var(--safe-bottom, 0px) + 22px)',
+              }}
+            >
             <div className="w-9 h-1 rounded-full mx-auto sm:hidden opacity-20" style={{ background: theme.ink }} />
             <div className="flex items-center justify-between">
               <h2 className="f-head text-[20px] m-0">Metin Ekle</h2>

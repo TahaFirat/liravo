@@ -130,17 +130,39 @@ try {
   // 1. Ana Sayfa
   await snap('01_home.png');
 
-  // 2. Dinle (open The Boy Who Cried Wolf & tap a word so tap-to-translate shows cleanly!)
+  // 2. PDF & Makale AI Okuyucu (The Great Gatsby.pdf + Ne Anlatıyor? sheet!)
+  await cdp.eval(`
+    (() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      const readerBtn = btns.find(b => b.textContent?.includes('PDF Oku'));
+      readerBtn?.click();
+    })()
+  `);
+  await sleep(900);
+  await cdp.eval(`
+    (() => {
+      const spans = Array.from(document.querySelectorAll('span[role="button"]'));
+      const gatsbySent = spans.find(s => s.textContent?.includes('Whenever you feel like criticizing anyone'));
+      gatsbySent?.click();
+    })()
+  `);
+  await sleep(1200);
+  await snap('02_reader.png');
+  // Exit reader cleanly back to main tabs
+  await cdp.eval(`document.querySelector('button[aria-label="Geri"]')?.click()`);
+  await sleep(600);
+
+  // 3. Dinle (open The Boy Who Cried Wolf)
   await cdp.eval(`document.querySelector('[data-tab="2"]')?.click()`);
   await sleep(900);
-  await snap('02_player.png');
+  await snap('03_player.png');
 
-  // 3. Keşfet
+  // 4. Keşfet (rich curated + live news & world stories!)
   await cdp.eval(`document.querySelector('[data-tab="1"]')?.click()`);
   await sleep(900);
-  await snap('03_explore.png');
+  await snap('04_explore.png');
 
-  // 4. Konuş (send a natural sample cafe turn so % score + AI tip render!)
+  // 5. Konuş (send a natural sample cafe turn so % score + AI tip render cleanly above dock!)
   await cdp.eval(`document.querySelector('[data-tab="3"]')?.click()`);
   await sleep(700);
   await cdp.eval(`
@@ -163,12 +185,7 @@ try {
     })()
   `);
   await sleep(1000);
-  await snap('04_speak.png');
-
-  // 5. Kelimelerim
-  await cdp.eval(`document.querySelector('[data-tab="4"]')?.click()`);
-  await sleep(700);
-  await snap('05_words.png');
+  await snap('05_speak.png');
 
   ws.close();
 } finally {

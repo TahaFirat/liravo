@@ -1,13 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  BookOpen,
   Check,
   ChevronRight,
   Compass,
-  FilePlus2,
   Flame,
   Headphones,
-  Loader2,
   Mic,
   Play,
   X,
@@ -24,6 +23,7 @@ interface LandingScreenProps {
   dailyGoalMinutes: number;
   streakDays: number;
   savedWordCount: number;
+  documentCount: number;
   currentCefr: CefrLevel;
   doneListen: boolean;
   doneSpeak: boolean;
@@ -36,7 +36,7 @@ interface LandingScreenProps {
   onOpenSpeak: () => void;
   onOpenQuickQuiz: () => void;
   onOpenWords: () => void;
-  onImportCustomText: (params: { title: string; text: string; level: CefrLevel }) => Promise<void>;
+  onOpenReader: () => void;
 }
 
 const DAILY_GOALS = [10, 15, 20, 30] as const;
@@ -58,6 +58,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
   dailyGoalMinutes,
   streakDays,
   savedWordCount,
+  documentCount,
   currentCefr,
   doneListen,
   doneSpeak,
@@ -70,18 +71,9 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
   onOpenSpeak,
   onOpenQuickQuiz,
   onOpenWords,
-  onImportCustomText,
+  onOpenReader,
 }) => {
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [importTitle, setImportTitle] = useState('');
-  const [importText, setImportText] = useState('');
-  const [importLevel, setImportLevel] = useState<CefrLevel>(currentCefr);
-  const [importing, setImporting] = useState(false);
-
-  useEffect(() => {
-    setImportLevel(currentCefr);
-  }, [currentCefr]);
 
   const resumePodcast = useMemo(() => {
     if (!resumeProgress) return null;
@@ -111,24 +103,6 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
   const ringR = 17;
   const ringC = 2 * Math.PI * ringR;
   const ringOffset = ringC * (1 - goalPct);
-
-  const handleImportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (importText.trim().length < 10 || importing) return;
-    setImporting(true);
-    try {
-      await onImportCustomText({
-        title: importTitle.trim(),
-        text: importText.trim(),
-        level: importLevel,
-      });
-      setImportTitle('');
-      setImportText('');
-      setImportOpen(false);
-    } finally {
-      setImporting(false);
-    }
-  };
 
   return (
     <div className="space-y-3.5 sm:space-y-4 pt-1 pb-2">
@@ -407,23 +381,26 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
 
         <button
           type="button"
-          onClick={() => setImportOpen(true)}
+          onClick={onOpenReader}
           className="p-3.5 sm:p-4 rounded-[22px] border-0 cursor-pointer text-left flex items-center justify-between gap-2 card-elevated transition active:scale-[0.98]"
           style={{ background: theme.card, border: `1px solid ${theme.border}` }}
         >
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <span
               className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center shrink-0"
-              style={{ background: theme.surface, color: theme.ink }}
+              style={{
+                background: theme.dark ? 'rgba(167, 139, 250, 0.2)' : 'rgba(109, 40, 217, 0.12)',
+                color: theme.dark ? '#A78BFA' : '#6D28D9',
+              }}
             >
-              <FilePlus2 size={18} />
+              <BookOpen size={18} />
             </span>
             <div className="min-w-0">
               <div className="text-[14px] sm:text-[15px] font-bold leading-snug truncate" style={{ color: theme.ink }}>
-                Metin Ekle
+                PDF Oku
               </div>
               <div className="text-[11.5px] font-medium truncate" style={{ color: theme.mute }}>
-                Kendi metnin
+                AI · {documentCount} belge
               </div>
             </div>
           </div>
@@ -439,8 +416,12 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[28px] p-5 pb-7 sm:pb-5 space-y-5 shadow-2xl sheet-rise"
-            style={{ background: theme.card, color: theme.ink }}
+            className="w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[28px] p-5 sm:pb-5 space-y-5 shadow-2xl sheet-rise"
+            style={{
+              background: theme.card,
+              color: theme.ink,
+              paddingBottom: 'calc(var(--safe-bottom, 0px) + 22px)',
+            }}
           >
             <div className="w-9 h-1 rounded-full mx-auto sm:hidden opacity-20" style={{ background: theme.ink }} />
 
@@ -507,87 +488,6 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Tactile iOS Bottom Sheet: Custom Text Importer */}
-      {importOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
-          onClick={() => !importing && setImportOpen(false)}
-        >
-          <form
-            onSubmit={handleImportSubmit}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] p-5 pb-7 sm:pb-5 space-y-3.5 shadow-2xl sheet-rise"
-            style={{ background: theme.card, color: theme.ink }}
-          >
-            <div className="w-9 h-1 rounded-full mx-auto sm:hidden opacity-20" style={{ background: theme.ink }} />
-
-            <div className="flex items-center justify-between">
-              <h2 className="f-head text-[19px] m-0">Metin Ekle</h2>
-              <button
-                type="button"
-                aria-label="Kapat"
-                onClick={() => !importing && setImportOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
-                style={{ background: theme.surface, color: theme.ink }}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <input
-              type="text"
-              value={importTitle}
-              onChange={(e) => setImportTitle(e.target.value)}
-              placeholder="Başlık (opsiyonel)"
-              className="w-full px-3.5 py-2.5 rounded-2xl text-[14.5px] font-semibold outline-none border-0"
-              style={{ background: theme.surface, color: theme.ink }}
-            />
-
-            <textarea
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-              placeholder="İngilizce makale, hikâye veya metin yapıştır..."
-              rows={5}
-              required
-              className="w-full px-3.5 py-2.5 rounded-2xl text-[14.5px] font-medium outline-none border-0 resize-none"
-              style={{ background: theme.surface, color: theme.ink }}
-            />
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                {CEFR_LEVELS.map((lv) => {
-                  const active = importLevel === lv;
-                  return (
-                    <button
-                      key={lv}
-                      type="button"
-                      onClick={() => setImportLevel(lv)}
-                      className="f-mono px-2.5 py-1.5 rounded-xl text-[12px] border-0 cursor-pointer"
-                      style={{
-                        background: active ? theme.ink : theme.surface,
-                        color: active ? theme.bg : theme.mute,
-                      }}
-                    >
-                      {lv}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="submit"
-                disabled={importing || importText.trim().length < 10}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-[13.5px] font-bold border-0 cursor-pointer disabled:opacity-45"
-                style={{ background: theme.accent, color: theme.accentInk }}
-              >
-                {importing ? <Loader2 size={14} className="animate-spin" /> : <Play size={13} fill="currentColor" />}
-                <span>{importing ? 'Hazırlanıyor' : 'Dinle'}</span>
-              </button>
-            </div>
-          </form>
         </div>
       )}
     </div>

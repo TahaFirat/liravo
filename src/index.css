@@ -2,17 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --safe-top: var(--native-safe-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--native-safe-bottom, env(safe-area-inset-bottom, 0px));
+}
+
 @layer base {
   *, *::before, *::after {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
   }
 
-  html, body {
+  html, body, #root {
     margin: 0;
     padding: 0;
-    padding-top: var(--native-safe-top, env(safe-area-inset-top, 0px));
-    overflow-x: clip;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    position: fixed;
+    inset: 0;
     font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     font-weight: 500;
     font-size: 15px;
@@ -23,6 +32,14 @@
   }
 }
 
+/* Native App Inner Scroll Container (smooth iOS momentum inside locked shell!) */
+.app-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
 /* Modern Apple / Linear Display Typography */
 .f-head {
   font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -30,7 +47,12 @@
   letter-spacing: -0.03em;
 }
 
-/* Crisp Tabular Numerals (replaces harsh slashed-zero monospace) */
+/* Editorial Book Reading Typography (for PDF & Article Reader Studio) */
+.f-book {
+  font-family: Georgia, 'New York', 'Iowan Old Style', serif;
+}
+
+/* Crisp Tabular Numerals */
 .f-mono {
   font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-weight: 700;
@@ -58,7 +80,7 @@
 @keyframes sheetRise {
   from {
     opacity: 0;
-    transform: translateY(16px) scale(0.985);
+    transform: translateY(18px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -73,7 +95,7 @@
 /* Sleek Translucent Floating Liquid Glass 5-Tab Dock */
 .glass-dock-wrap-fixed {
   position: fixed;
-  bottom: max(10px, var(--native-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  bottom: calc(max(10px, var(--safe-bottom)));
   left: 50%;
   transform: translateX(-50%);
   width: min(calc(100% - 16px), 460px);
@@ -99,8 +121,8 @@
 }
 
 .glass-dock-light {
-  background: rgba(255, 255, 255, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.96);
   box-shadow:
     0 12px 32px -8px rgba(15, 23, 42, 0.16),
     0 2px 6px rgba(15, 23, 42, 0.05),
@@ -108,7 +130,7 @@
 }
 
 .glass-dock-dark {
-  background: rgba(18, 22, 32, 0.84);
+  background: rgba(18, 22, 32, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow:
     0 16px 38px -8px rgba(0, 0, 0, 0.7),

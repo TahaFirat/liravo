@@ -9,8 +9,9 @@ export const Toast: React.FC<ToastProps> = ({ message }) => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-4 left-1/2 z-50 pointer-events-none transition-all duration-200"
+      className="fixed left-1/2 z-50 pointer-events-none transition-all duration-200"
       style={{
+        top: 'calc(var(--safe-top, 0px) + 12px)',
         transform: message ? 'translate(-50%, 0)' : 'translate(-50%, -64px)',
         opacity: message ? 1 : 0,
       }}

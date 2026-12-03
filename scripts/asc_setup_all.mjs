@@ -102,15 +102,15 @@ const VERSION_LOCALIZATIONS = {
       'Liravo, İngilizce, İspanyolca, Almanca ve Japonca dillerini günde yalnızca 15 dakikalık sakin, reklamsız ve odaklı bir akışla doğal biçimde öğrenmeni sağlar.',
       '',
       'Neden Liravo?',
-      '• Çift Dilli Sesli Hikâyeler: Dünya edebiyatı ve klasik halk hikâyelerini yukarı kayan akıllı metinle dinle; tek dokunuşla herhangi bir kelimenin Türkçe anlamını gör ve kaydet.',
-      '• Cümle Tekrarı & Bölüm Testi: Zorlandığın cümleyi döngüye al, konuşma hızını seviyene göre (Başlangıç, Orta, İleri) ayarla ve her hikâyenin sonunda 3 soruluk anlama testini çöz.',
-      '• Kendi Metnini Ekle: İstediğin makaleyi, hikâyeyi veya notu yapıştır; Liravo anında çift dilli sesli bölüme dönüştürsün.',
+      '• PDF & Makale AI Okuyucu: Cihazından kendi PDF veya metin dosyanı ekle ya da herhangi bir makale yapıştır. Liravo kalıplaşmış deyimleri otomatik algılar; herhangi bir cümleye dokunduğunda anlık çeviri, "Ne Anlatıyor?" bağlam açıklaması, bölüm özeti ve tek dokunuşla kelime kaydetme sunar.',
+      '• Çift Dilli Sesli Hikâyeler & Haberler: Teknoloji, Dünya, Bilim, Ekonomi, Kültür, Spor ve dünya klasikleri koleksiyonlarını doğal stüdyo sesleriyle yukarı kayan akıllı metin eşliğinde dinle.',
+      '• Cümle Tekrarı & Bölüm Testi: Zorlandığın cümleyi döngüye al, konuşma hızını seviyene göre (Başlangıç, Orta, İleri) ayarla ve her bölümün sonunda 3 soruluk anlama testini çöz.',
       '• Rehberli Konuşma Görevleri: Kafe, Seyahat, İş, Havalimanı ve Gündem senaryolarında doğal konuşma pratiği yap, anlık telaffuz skoru ve daha doğal ifade önerileri al.',
       '• Akıllı Kelime Hafızası & 2 dk Quiz: Kaydettiğin kelimeleri tek kaydırmayla yönet, aralıklı tekrar kartları veya 4 şıklı hızlı testlerle kalıcı hale getir.',
-      '• Hesap Yok, Reklam Yok, Çevrimdışı Çalışır: İlerlemen yalnızca cihazında saklanır; uçak modunda dahi sesli hikâyeler, konuşma pratiği ve kelime testleri eksiksiz çalışır.',
+      '• Hesap Yok, Reklam Yok, Çevrimdışı Çalışır: İlerlemen yalnızca cihazında saklanır; uçak modunda dahi PDF okuyucu, hikâyeler, konuşma pratiği ve kelime testleri eksiksiz çalışır.',
     ].join('\n'),
-    keywords: 'ingilizce,dil öğrenme,sesli hikaye,kelime ezber,konuşma pratiği,çeviri,quiz,ispanyolca,almanca',
-    promotionalText: 'Çift dilli sesli hikâyeler, rehberli konuşma görevleri ve 2 dakikalık akıllı kelime testleriyle her gün zahmetsizce dil geliştir.',
+    keywords: 'ingilizce,dil öğrenme,pdf okuyucu,sesli hikaye,kelime ezber,konuşma pratiği,çeviri,quiz,almanca',
+    promotionalText: 'Kendi PDF veya makaleni AI açıklamalarıyla oku, çift dilli sesli hikâye ve haberleri dinle, 2 dakikalık testlerle kalıcı öğren.',
     supportUrl: SUPPORT_URL,
     marketingUrl: SUPPORT_URL,
   },
@@ -119,15 +119,15 @@ const VERSION_LOCALIZATIONS = {
       'Liravo helps you acquire English, Spanish, German, and Japanese naturally in just 15 calm, ad-free minutes a day.',
       '',
       'Key Features:',
-      '• Bilingual Audio Stories: Listen to timeless world stories with an upward-gliding teleprompter reader. Tap any word for instant meaning and one-tap saving.',
+      '• AI PDF & Article Reader: Upload your own PDF or TXT files directly on-device or paste any article. Liravo automatically detects idioms and key phrases; tap any sentence for instant translation, clear contextual explanation, chapter summary, and one-tap vocabulary saving.',
+      '• Bilingual Audio Stories & Editorial News: Listen to curated Technology, World, Science, Business, Culture, Sport, and timeless classic stories with an upward-gliding teleprompter reader and natural studio voices.',
       '• Sentence Loop & Mini-Quiz: Repeat any tricky line for shadowing, adjust speaking tier (Beginner, Intermediate, Advanced), and test comprehension with a 3-question end-of-story quiz.',
-      '• Import Your Own Text: Paste any article, story, or transcript and turn it into an instant bilingual audio session.',
       '• Guided Speaking Missions: Practice real-life dialogues across Cafe, Travel, Work, Airport, and News scenarios with instant natural phrasing feedback and pronunciation score.',
       '• Smart Vocabulary Vault & 2-Min Quiz: Manage words with tactile swipe-to-delete + Undo, spaced-repetition flashcards, and 4-option micro-quizzes.',
-      '• Privacy First & Offline Ready: No account required, zero ads, zero tracking. Your progress stays on your device and works even in Airplane Mode.',
+      '• Privacy First & Offline Ready: No account required, zero ads, zero tracking. Your documents and progress stay on your device and work even in Airplane Mode.',
     ].join('\n'),
-    keywords: 'language learning,bilingual stories,audiobook,vocabulary,speaking practice,flashcards,english,quiz',
-    promotionalText: 'Master languages in 15 calm minutes a day with bilingual audio stories, guided speaking missions, and 2-minute vocabulary quizzes.',
+    keywords: 'language learning,pdf reader,bilingual stories,audiobook,vocabulary,speaking practice,flashcards,quiz',
+    promotionalText: 'Read your own PDFs and articles with instant sentence explanations, listen to bilingual audio stories, and master vocabulary fast.',
     supportUrl: SUPPORT_URL,
     marketingUrl: SUPPORT_URL,
   },
@@ -137,13 +137,13 @@ const REVIEWER_NOTES = [
   'Thank you for reviewing Liravo! No account, sign-in, or subscription is required — the app is 100% free and works fully offline.',
   '',
   'Quick Verification Guide (works even in Airplane Mode):',
-  '1. Home (Ana Sayfa): Tap the Spotlight Hero card ("Başla" / "Devam Et") to launch the bilingual audio story player, or tap the Daily Goal card to adjust target minutes (10-30 min) and CEFR level (A1-B2).',
-  '2. Bilingual Audio Player (Dinle): Tap "Dinle" to hear native iOS AVSpeechSynthesizer narration with background audio support, switch modes (Çevirili / Parça Parça / Sadece Dil), tap any word in a sentence for instant translation + save, toggle sentence repeat, and take the 3-question end-of-story quiz ("Bölüm Testi").',
-  '3. Explore & Custom Text Import (Keşfet): Browse bundled classic world stories or tap the "+" document button ("Metin Ekle") to paste any text and generate an instant bilingual reading session.',
-  '4. Guided Speaking Practice (Konuş): Choose any of the 5 real-life missions (Haber, Kafe, Seyahat, İş, Havalimanı) and type or speak a response to receive instant natural phrasing feedback and a pronunciation score.',
-  '5. Vocabulary & 2-Min Quiz (Kelimelerim): Swipe any word row left or right to delete (with instant Undo), add/edit words, or tap "Çalış" to practice spaced-repetition flashcards and 4-option multiple-choice quizzes.',
+  '1. Home (Ana Sayfa): Tap the Spotlight Hero card ("Başla" / "Devam Et") to launch the bilingual audio story player, tap "PDF Oku" to open the on-device PDF & Article AI Reader, or tap the Daily Goal card to adjust target minutes (10-30 min) and CEFR level (A1-B2).',
+  '2. AI PDF & Article Reader ("PDF Oku"): Opens bundled public-domain "The Great Gatsby.pdf" (plus Meditations & Sherlock Holmes). Tap any sentence to see instant translation, contextual explanation ("Ne Anlatıyor?"), auto-detected idioms, chapter summary ("Bölümü Özetle"), and one-tap "Kelime Kaydet". Tap the "+" icon to upload any local .pdf/.txt file (parsed 100% on-device) or paste any article.',
+  '3. Bilingual Audio Player (Dinle): Tap "Dinle" to hear natural studio narration (with offline native iOS AVSpeechSynthesizer fallback and background audio support), switch modes (Çevirili / Parça Parça / Sadece Dil), tap any word for instant translation + save, toggle sentence repeat, and take the 3-question end-of-story quiz.',
+  '4. Explore (Keşfet): Browse curated bilingual articles across Technology, World, Science, Business, Culture, Sport, and World Stories (every category is populated offline and refreshes with live public BBC feeds when online).',
+  '5. Guided Speaking Practice (Konuş) & Vocabulary (Kelimelerim): Practice 5 real-life speaking missions, swipe any word left/right to delete with Undo, and run flashcards or 4-option micro-quizzes.',
   '',
-  'Originality & Privacy: Liravo is custom-built from scratch with original bundled public-domain bilingual stories, on-device spaced-repetition scheduling, native Swift AVSpeechSynthesizer bridge, zero tracking, and zero third-party ad SDKs.',
+  'Originality & Privacy: Liravo is custom-built from scratch with original bundled public-domain stories, on-device PDF parsing, spaced-repetition scheduling, zero tracking, and zero third-party ad SDKs.',
 ].join('\n');
 
 async function ensureBundleId() {
@@ -172,7 +172,7 @@ async function findApp() {
   return (res.data || [])[0] || null;
 }
 
-async function syncAppMetadataAndScreenshots(app) {
+async function syncAppMetadataAndScreenshots(app, replaceScreenshots = false) {
   const appId = app.id;
   console.log(`[ASC] Syncing App ID ${appId} (${app.attributes.name})...`);
 
@@ -369,11 +369,11 @@ async function syncAppMetadataAndScreenshots(app) {
       }
 
       const existingShots = await asc('GET', `/appScreenshotSets/${setId}/appScreenshots`);
-      if ((existingShots.data || []).length >= 5) {
+      if (!replaceScreenshots && (existingShots.data || []).length >= 5) {
         console.log(`[ASC] Skipping ${locale}/${s.displayType} (already has ${existingShots.data.length} screenshots)`);
         continue;
       }
-      // Clear partial screenshots before uploading fresh clean set
+      // Clear existing screenshots before uploading fresh clean set
       for (const oldShot of existingShots.data || []) {
         await asc('DELETE', `/appScreenshots/${oldShot.id}`).catch(() => undefined);
       }
@@ -450,16 +450,37 @@ async function syncAppMetadataAndScreenshots(app) {
   return versionId;
 }
 
-async function attachBuildAndSubmit(app, versionId) {
+async function cancelActiveSubmissionsIfAny(app) {
+  const subs = await asc('GET', `/apps/${app.id}/reviewSubmissions?filter[state]=WAITING_FOR_REVIEW,IN_REVIEW,READY_FOR_REVIEW`);
+  for (const s of subs.data || []) {
+    console.log(`[ASC] Canceling active reviewSubmission ${s.id} (state=${s.attributes?.state})...`);
+    await asc('PATCH', `/reviewSubmissions/${s.id}`, {
+      data: { type: 'reviewSubmissions', id: s.id, attributes: { canceled: true } },
+    });
+  }
+  if ((subs.data || []).length > 0) {
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const vers = await asc('GET', `/apps/${app.id}/appStoreVersions?filter[platform]=IOS`);
+      const v = (vers.data || [])[0];
+      console.log(`[ASC] Version state after cancel: ${v?.attributes?.appStoreState}`);
+      if (['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED'].includes(v?.attributes?.appStoreState)) {
+        break;
+      }
+    }
+  }
+}
+
+async function attachBuildAndSubmit(app, versionId, minBuildNum = 0) {
   const appId = app.id;
-  console.log('[ASC] Waiting for VALID iOS build...');
+  console.log(`[ASC] Waiting for VALID iOS build (minBuild >= ${minBuildNum})...`);
   let validBuild = null;
   for (let i = 0; i < 40; i++) {
     const builds = await asc('GET', `/builds?filter[app]=${appId}&sort=-uploadedDate&limit=5`);
-    const latest = (builds.data || [])[0];
+    const latest = (builds.data || []).find((b) => Number(b.attributes?.version || 0) >= minBuildNum);
     if (latest) {
       console.log(
-        `[ASC] Latest build: ${latest.id} v${latest.attributes.version} state=${latest.attributes.processingState}`
+        `[ASC] Matching build: ${latest.id} build=${latest.attributes.version} state=${latest.attributes.processingState}`
       );
       if (latest.attributes.processingState === 'VALID') {
         validBuild = latest;
@@ -469,7 +490,7 @@ async function attachBuildAndSubmit(app, versionId) {
         throw new Error(`Build ${latest.id} marked INVALID by Apple.`);
       }
     } else {
-      console.log('[ASC] No build visible yet, retrying in 15s...');
+      console.log(`[ASC] Build >= ${minBuildNum} not visible yet, retrying in 15s...`);
     }
     await new Promise((r) => setTimeout(r, 15000));
   }
@@ -518,7 +539,11 @@ async function attachBuildAndSubmit(app, versionId) {
 }
 
 async function main() {
-  const args = new Set(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = new Set(argv);
+  const minBuildArg = argv.find((a) => a.startsWith('--min-build='));
+  const minBuildNum = minBuildArg ? Number(minBuildArg.split('=')[1]) || 0 : 0;
+
   await ensureBundleId();
   if (args.has('--register-bundle-only')) return;
 
@@ -528,12 +553,16 @@ async function main() {
     process.exit(2);
   }
 
+  if (args.has('--cancel-waiting-first')) {
+    await cancelActiveSubmissionsIfAny(app);
+  }
+
   let versionId = null;
   if (args.has('--sync-metadata') || args.has('--attach-and-submit')) {
-    versionId = await syncAppMetadataAndScreenshots(app);
+    versionId = await syncAppMetadataAndScreenshots(app, args.has('--replace-screenshots'));
   }
   if (args.has('--attach-and-submit') && versionId) {
-    await attachBuildAndSubmit(app, versionId);
+    await attachBuildAndSubmit(app, versionId, minBuildNum);
   }
 }
 

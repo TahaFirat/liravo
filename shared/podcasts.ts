@@ -1,5 +1,6 @@
 import type { CefrLevel, LangCode } from './types.js';
 import { INTERNATIONAL_WORLD_STORIES } from './worldStories.js';
+import { CURATED_EDITORIAL_NEWS } from './curatedNews.js';
 
 export type PodcastCategory =
   | 'tech'
@@ -641,7 +642,7 @@ export const BILINGUAL_PODCASTS: BilingualPodcast[] = [
 export function getPodcastsForLang(lang: LangCode): BilingualPodcast[] {
   const base = BILINGUAL_PODCASTS.filter((p) => p.lang === lang);
   if (lang === 'en') {
-    return [...INTERNATIONAL_WORLD_STORIES, ...base];
+    return [...CURATED_EDITORIAL_NEWS, ...INTERNATIONAL_WORLD_STORIES, ...base];
   }
   return base;
 }
