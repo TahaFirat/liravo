@@ -1,0 +1,17 @@
+{
+  "name": "Liravo — Sesli Dil & Hikâye",
+  "short_name": "Liravo",
+  "description": "Çift dilli sesli hikâyeler, rehberli konuşma pratiği ve hızlı kelime quizleriyle doğal dil edinimi.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F5F0",
+  "theme_color": "#C24D27",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

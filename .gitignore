@@ -1,0 +1,36 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+build/
+.vite/
+
+# Local Python TTS Virtualenv, Large Models & Caches (never push to GitHub!)
+.venv-tts/
+server/models/
+server/tts_cache/
+server/audio_cache/
+server/*.db
+server/*.db-shm
+server/*.db-wal
+*.sqlite
+*.db
+__pycache__/
+*.pyc
+
+# Signing Secrets & Local Env (CRITICAL: NEVER COMMIT!)
+.env
+.env.*
+.secrets/
+apple_certs/
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+ios/App/exportOptions.plist
+ios/App/build/
+
+# OS & Editor
+store_assets/raw/
+.DS_Store
+Thumbs.db
+*.log
