@@ -140,7 +140,7 @@ const VERSION_LOCALIZATIONS = {
       '• Smart Vocabulary Vault & 2-Min Quiz: Manage words with tactile swipe-to-delete + Undo, spaced-repetition flashcards, and 4-option micro-quizzes.',
       '• Privacy First & Offline Ready: No account required, zero ads, zero tracking. Your documents and progress stay on your device and work even in Airplane Mode.',
     ].join('\n'),
-    keywords: 'language learning,pdf reader,bilingual stories,audiobook,vocabulary,speaking practice,flashcards,quiz',
+    keywords: 'language learning,pdf reader,bilingual stories,audiobook,vocabulary,speaking,flashcards,quiz',
     promotionalText: 'Read your own PDFs and articles with instant sentence explanations, listen to bilingual audio stories, and master vocabulary fast.',
     supportUrl: SUPPORT_URL,
     marketingUrl: SUPPORT_URL,
