@@ -244,7 +244,7 @@ async function syncAppMetadataAndScreenshots(app) {
       }
     }
 
-    // 3. Age Rating Declaration (4+ — all NONE / false)
+    // 3. Age Rating Declaration (Apple 2026 complete 4+ schema — all NONE / false)
     try {
       const ageRes = await asc('GET', `/appInfos/${editableInfo.id}/ageRatingDeclaration`);
       const ageId = ageRes.data?.id;
@@ -254,24 +254,33 @@ async function syncAppMetadataAndScreenshots(app) {
             type: 'ageRatingDeclarations',
             id: ageId,
             attributes: {
+              advertising: false,
+              ageAssurance: false,
               alcoholTobaccoOrDrugUseOrReferences: 'NONE',
               contests: 'NONE',
               gambling: false,
               gamblingSimulated: 'NONE',
+              gunsOrOtherWeapons: 'NONE',
+              healthOrWellnessTopics: false,
               horrorOrFearThemes: 'NONE',
+              lootBox: false,
               matureOrSuggestiveThemes: 'NONE',
               medicalOrTreatmentInformation: 'NONE',
+              messagingAndChat: false,
+              parentalControls: false,
               profanityOrCrudeHumor: 'NONE',
               sexualContentGraphicAndNudity: 'NONE',
               sexualContentOrNudity: 'NONE',
+              socialMedia: false,
               unrestrictedWebAccess: false,
+              userGeneratedContent: false,
               violenceCartoonOrFantasy: 'NONE',
               violenceRealistic: 'NONE',
               violenceRealisticProlongedGraphicOrSadistic: 'NONE',
             },
           },
         });
-        console.log('[ASC] Set Age Rating Declaration = 4+');
+        console.log('[ASC] Set Age Rating Declaration = 4+ (2026 schema)');
       }
     } catch (e) {
       console.warn('[ASC] Age rating note:', e.message);
@@ -413,15 +422,19 @@ async function syncAppMetadataAndScreenshots(app) {
     demoAccountRequired: false,
     notes: REVIEWER_NOTES,
   };
+  let existingRevId = null;
   try {
     const revDetail = await asc('GET', `/appStoreVersions/${versionId}/appStoreReviewDetail`);
-    if (revDetail.data?.id) {
-      await asc('PATCH', `/appStoreReviewDetails/${revDetail.data.id}`, {
-        data: { type: 'appStoreReviewDetails', id: revDetail.data.id, attributes: reviewAttrs },
-      });
-      console.log('[ASC] Updated appStoreReviewDetail');
-    }
+    existingRevId = revDetail?.data?.id || null;
   } catch {
+    existingRevId = null;
+  }
+  if (existingRevId) {
+    await asc('PATCH', `/appStoreReviewDetails/${existingRevId}`, {
+      data: { type: 'appStoreReviewDetails', id: existingRevId, attributes: reviewAttrs },
+    });
+    console.log('[ASC] Updated appStoreReviewDetail');
+  } else {
     await asc('POST', '/appStoreReviewDetails', {
       data: {
         type: 'appStoreReviewDetails',
