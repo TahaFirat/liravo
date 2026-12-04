@@ -1,0 +1,64 @@
+{
+  "meta": {
+    "brand": "Sarmal",
+    "version": "1.0.0",
+    "wcag": "AAA >= 7:1"
+  },
+  "typography": {
+    "displayFont": "Fraunces",
+    "bodyFont": "Plus Jakarta Sans",
+    "monoFont": "JetBrains Mono",
+    "minBodyPx": 15,
+    "minLabelPx": 12,
+    "minWeight": 500,
+    "headingWeight": 700,
+    "lineHeightBody": 1.55
+  },
+  "iosLiquidGlassNavbar": {
+    "containerRadiusPx": 999,
+    "horizontalMarginPx": 14,
+    "bottomOffsetPx": 16,
+    "blurPx": 24,
+    "saturatePct": 190,
+    "lightBg": "rgba(255, 255, 255, 0.72)",
+    "lightBorder": "rgba(255, 255, 255, 0.85)",
+    "darkBg": "rgba(20, 24, 34, 0.72)",
+    "darkBorder": "rgba(255, 255, 255, 0.16)",
+    "springCurve": "cubic-bezier(0.32, 0.72, 0, 1)",
+    "durationMs": 360
+  },
+  "themes": {
+    "paper": {
+      "bg": "#F5F2EB",
+      "surface": "#EAE4D7",
+      "card": "#FFFFFF",
+      "ink": "#1A1917",
+      "mute": "#545049",
+      "accent": "#B8502C"
+    },
+    "night": {
+      "bg": "#090B10",
+      "surface": "#151923",
+      "card": "#1C2230",
+      "ink": "#F8FAFC",
+      "mute": "#A3AEC2",
+      "accent": "#34D399"
+    },
+    "swiss": {
+      "bg": "#EFEFF2",
+      "surface": "#E3E5EA",
+      "card": "#FFFFFF",
+      "ink": "#111111",
+      "mute": "#4F545E",
+      "accent": "#EA4510"
+    },
+    "botanic": {
+      "bg": "#F1F5F0",
+      "surface": "#E2EAE0",
+      "card": "#FFFFFF",
+      "ink": "#163027",
+      "mute": "#4A5E55",
+      "accent": "#0F766E"
+    }
+  }
+}
