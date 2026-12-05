@@ -1,8 +1,17 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
-import type { BilingualPodcast, PodcastSegment } from '../../shared/podcasts.js';
+import type { BilingualPodcast, PodcastCategory, PodcastSegment } from '../../shared/podcasts.js';
 import { REAL_PHOTOS } from '../../shared/podcasts.js';
+import {
+  decodeHtmlEntities,
+  extractBestPhotoUrl,
+  formatRelativeTimeTr,
+  isUntranslatedEcho,
+  parseGoogleTranslateJson,
+  parseMyMemoryJson,
+  stripHtmlToSentences,
+} from '../../shared/translationUtils.js';
 import type { CefrLevel, LangCode } from '../../shared/types.js';
 
 export interface NativeSpeechStep {
@@ -50,8 +59,8 @@ export function triggerLightHaptic(): void {
 }
 
 /**
- * Speaks a sequence of bilingual steps natively via iOS AVSpeechSynthesizer
- * (with background AVAudioSession support and Apple Enhanced voices).
+ * Speaks a sequence of bilingual steps natively via iOS AVSpeechSynthesizer / SherpaOnnx
+ * (with background AVAudioSession support and offline neural Turkish voice).
  */
 export async function nativeSpeakSteps(
   steps: NativeSpeechStep[],
@@ -140,15 +149,54 @@ export async function webSpeakSteps(steps: NativeSpeechStep[], rate: number): Pr
 }
 
 /**
- * Compact built-in offline dictionary for instant Airplane Mode word lookup
- * on bundled classic stories and everyday vocabulary.
+ * CORS-free GET text helper:
+ * - On native iOS/Android: uses Swift `LiravoHttp.fetchText` (`URLSession`, zero CORS issues).
+ * - On desktop web: uses standard `fetch` with timeout.
+ */
+async function httpGetText(
+  url: string,
+  timeoutMs = 9000
+): Promise<{ ok: boolean; status: number; text: string }> {
+  if (isNativeApp()) {
+    let timerId: number | undefined;
+    try {
+      const res = await Promise.race([
+        LiravoHttp.fetchText({ url }),
+        new Promise<never>((_, reject) => {
+          timerId = window.setTimeout(() => reject(new Error('Native HTTP timeout')), timeoutMs);
+        }),
+      ]);
+      const status = Number(res?.status ?? 0);
+      const text = String(res?.text ?? '');
+      return { ok: status >= 200 && status < 300 && text.length > 0, status, text };
+    } catch {
+      return { ok: false, status: 0, text: '' };
+    } finally {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    }
+  }
+
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const text = await res.text();
+    return { ok: res.ok && text.length > 0, status: res.status, text };
+  } catch {
+    return { ok: false, status: 0, text: '' };
+  }
+}
+
+/**
+ * Expanded built-in offline dictionary for instant Airplane Mode word lookup
+ * across bundled stories, curated news, daily phrases, and classic literature.
  */
 const OFFLINE_WORD_DICT: Record<string, string> = {
   young: 'genç',
   shepherd: 'çoban',
   boy: 'çocuk',
-  watched: 'gözetledi',
+  watch: 'izlemek · kol saati, nöbet',
+  watched: 'gözetledi, izledi',
   village: 'köy',
+  villagers: 'köylüler',
   sheep: 'koyun',
   quiet: 'sessiz',
   green: 'yeşil',
@@ -156,29 +204,31 @@ const OFFLINE_WORD_DICT: Record<string, string> = {
   every: 'her',
   day: 'gün',
   afternoon: 'öğleden sonra',
-  grew: 'oldu / büyüdü',
+  grew: 'oldu, büyüdü',
   bored: 'sıkılmış',
   decided: 'karar verdi',
   play: 'oynamak',
-  trick: 'oyun / şaka',
+  trick: 'oyun, şaka',
   ran: 'koştu',
   toward: 'doğru',
   shouted: 'bağırdı',
+  shouting: 'bağırarak',
   wolf: 'kurt',
   help: 'yardım',
   farmers: 'çiftçiler',
-  dropped: 'bıraktı',
+  dropped: 'bıraktı, düşürdü',
   tools: 'aletler',
-  rushed: 'koştu',
+  rushed: 'koştu, acele etti',
   save: 'kurtarmak',
   flock: 'sürü',
   laughed: 'güldü',
+  laughing: 'gülerek',
   real: 'gerçek',
   shadow: 'gölge',
   nobody: 'hiç kimse',
   believed: 'inandı',
   trust: 'güven',
-  truth: 'gerçek / doğru',
+  truth: 'gerçek, doğru',
   once: 'bir kez',
   broken: 'kırılmış',
   hard: 'zor',
@@ -225,15 +275,176 @@ const OFFLINE_WORD_DICT: Record<string, string> = {
   sleep: 'uyku',
   calm: 'sakin',
   future: 'gelecek',
+  artificial: 'yapay',
+  intelligence: 'zekâ',
+  device: 'cihaz',
+  phone: 'telefon',
+  private: 'özel, gizli',
+  data: 'veri',
+  server: 'sunucu',
+  servers: 'sunucular',
+  planet: 'gezegen',
+  atmosphere: 'atmosfer',
+  star: 'yıldız',
+  scientists: 'bilim insanları',
+  astronomers: 'gökbilimciler',
+  confirmed: 'doğruladı',
+  retention: 'bağlılık, elde tutma',
+  company: 'şirket',
+  companies: 'şirketler',
+  employee: 'çalışan',
+  employees: 'çalışanlar',
+  travel: 'seyahat',
+  travelers: 'yolcular',
+  train: 'tren',
+  trains: 'trenler',
+  city: 'şehir',
+  cities: 'şehirler',
+  alternative: 'alternatif',
+  energy: 'enerji',
+  solar: 'güneş enerjisi',
+  battery: 'batarya, pil',
+  climate: 'iklim',
+  global: 'küresel',
+  economy: 'ekonomi',
+  market: 'piyasa, pazar',
+  growth: 'büyüme',
+  research: 'araştırma',
+  study: 'çalışma, araştırma',
+  report: 'rapor',
+  reported: 'bildirdi',
+  announced: 'duyurdu',
+  launch: 'başlatmak, fırlatmak',
+  launched: 'başlattı, piyasaya sürdü',
+  build: 'inşa etmek, kurmak',
+  create: 'oluşturmak',
+  change: 'değişim, değiştirmek',
+  faster: 'daha hızlı',
+  higher: 'daha yüksek',
+  lower: 'daha düşük',
+  better: 'daha iyi',
+  new: 'yeni',
+  years: 'yıllar',
+  people: 'insanlar',
+  person: 'kişi',
+  country: 'ülke',
+  countries: 'ülkeler',
+  government: 'hükûmet',
+  public: 'kamu, halk',
+  health: 'sağlık',
+  food: 'yiyecek, gıda',
+  house: 'ev',
+  home: 'ev, yuva',
+  friend: 'arkadaş',
+  friends: 'arkadaşlar',
+  family: 'aile',
+  book: 'kitap',
+  books: 'kitaplar',
+  read: 'okumak',
+  reading: 'okuma',
+  write: 'yazmak',
+  listen: 'dinlemek',
+  speak: 'konuşmak',
+  learn: 'öğrenmek',
+  learning: 'öğrenme',
+  language: 'dil',
+  word: 'kelime',
+  words: 'kelimeler',
+  sentence: 'cümle',
+  meaning: 'anlam',
+  answer: 'cevap',
+  problem: 'sorun',
+  solution: 'çözüm',
+  decision: 'karar',
+  success: 'başarı',
+  effort: 'çaba',
+  memory: 'hafıza',
+  journey: 'yolculuk',
+  ocean: 'okyanus',
+  river: 'nehir',
+  island: 'ada',
+  garden: 'bahçe',
+  window: 'pencere',
+  door: 'kapı',
+  bridge: 'köprü',
+  road: 'yol',
+  station: 'istasyon',
+  platform: 'peron',
+  weather: 'hava durumu',
+  summer: 'yaz',
+  winter: 'kış',
+  spring: 'ilkbahar',
+  autumn: 'sonbahar',
+  always: 'her zaman',
+  never: 'asla',
+  together: 'birlikte',
+  alone: 'yalnız',
+  suddenly: 'aniden',
+  finally: 'sonunda',
+  quickly: 'hızlıca',
+  slowly: 'yavaşça',
+  quietly: 'sessizce',
+  carefully: 'dikkatlice',
+  honest: 'dürüst',
+  honesty: 'dürüstlük',
+  brave: 'cesur',
+  kind: 'nazik, tür',
+  patient: 'sabırlı',
+  wise: 'bilge',
+  hope: 'umut',
+  fear: 'korku',
+  joy: 'neşe',
+  peace: 'huzur, barış',
+  danger: 'tehlike',
+  safe: 'güvenli',
+  strong: 'güçlü',
+  weak: 'zayıf',
+  bright: 'parlak',
+  dark: 'karanlık',
+  warm: 'sıcak, ılık',
+  cold: 'soğuk',
+  fresh: 'taze',
+  clean: 'temiz',
+  simple: 'basit',
+  modern: 'modern',
+  ancient: 'antik, kadim',
+  secret: 'sır, gizli',
+  reason: 'neden, sebep',
+  result: 'sonuç',
+  experience: 'deneyim',
+  attention: 'dikkat',
+  advice: 'tavsiye',
+  remember: 'hatırlamak',
+  forget: 'unutmak',
+  understand: 'anlamak',
+  believe: 'inanmak',
+  discover: 'keşfetmek',
+  explore: 'keşfetmek',
+  improve: 'geliştirmek',
+  protect: 'korumak',
+  share: 'paylaşmak',
+  return: 'dönmek',
+  continue: 'devam etmek',
 };
 
 const clientTransCache = new Map<string, string>();
 
+function normalizeQueryForTranslation(clean: string): { query: string; singleWord: boolean } {
+  const singleWord = !/\s/.test(clean);
+  if (!singleWord) return { query: clean, singleWord: false };
+  const isAllCapsAcronym = clean.length >= 2 && clean === clean.toUpperCase() && /[A-Z]/.test(clean);
+  return {
+    query: isAllCapsAcronym ? clean : clean.toLowerCase(),
+    singleWord: true,
+  };
+}
+
 /**
  * Translates a word or phrase cleanly on both desktop server and standalone iOS:
- * 1. Desktop web: tries local `/api/translate-word` first.
- * 2. Native iOS / fallback: uses HTTPS Google Translate endpoint directly.
- * 3. Airplane Mode fallback: instant built-in offline dictionary.
+ * 1. Desktop web: tries local `/api/translate-word` first (rejecting untranslated echoes).
+ * 2. Native iOS / fallback: CORS-free `LiravoHttp` -> Google Translate (`dt=t&dt=bd`) -> MyMemory API.
+ * 3. Airplane Mode fallback: expanded built-in offline dictionary.
+ * Never caches or returns an untranslated English-to-English echo (returns '' when unavailable).
  */
 export async function translateTextSmart(
   text: string,
@@ -242,53 +453,176 @@ export async function translateTextSmart(
 ): Promise<string> {
   const clean = text.trim();
   if (!clean) return '';
-  const key = `${sl}:${tl}:${clean.toLowerCase()}`;
+  if (sl.toLowerCase() === tl.toLowerCase()) return clean;
+
+  const key = `${sl.toLowerCase()}:${tl.toLowerCase()}:${clean.toLowerCase()}`;
   const cached = clientTransCache.get(key);
   if (cached) return cached;
+
+  const { query, singleWord } = normalizeQueryForTranslation(clean);
 
   if (!isNativeApp()) {
     try {
       const res = await fetch(
-        `/api/translate-word?sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(clean)}`
+        `/api/translate-word?sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(query)}`,
+        { signal: AbortSignal.timeout(5000) }
       );
       if (res.ok) {
-        const data = (await res.json()) as { translation: string };
-        if (data.translation) {
-          clientTransCache.set(key, data.translation);
-          return data.translation;
+        const data = (await res.json()) as { translation?: string };
+        const candidate = (data.translation ?? '').trim();
+        if (candidate && !isUntranslatedEcho(clean, candidate, sl, tl)) {
+          clientTransCache.set(key, candidate);
+          return candidate;
         }
       }
     } catch {
-      // fall through to direct HTTPS or offline dictionary
+      // fall through to direct CORS-free / fallback translators
     }
   }
 
+  // 1. Primary online: Google Translate with dt=t + dt=bd (bilingual dictionary for single words)
   try {
     const url = new URL('https://translate.googleapis.com/translate_a/single');
     url.searchParams.set('client', 'gtx');
     url.searchParams.set('sl', sl);
     url.searchParams.set('tl', tl);
     url.searchParams.set('dt', 't');
-    url.searchParams.set('q', clean);
-    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(4500) });
+    if (singleWord) url.searchParams.append('dt', 'bd');
+    url.searchParams.set('q', query);
+
+    const res = await httpGetText(url.toString(), 6000);
     if (res.ok) {
-      const data = (await res.json()) as Array<Array<[string, string]>>;
-      const translated = data[0].map((part) => part[0]).join('').trim();
-      if (translated) {
-        clientTransCache.set(key, translated);
-        return translated;
+      const parsed = parseGoogleTranslateJson(res.text, clean, sl, tl, singleWord);
+      if (parsed) {
+        clientTransCache.set(key, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // try MyMemory fallback
+  }
+
+  // 2. Secondary online fallback: MyMemory free translation API
+  try {
+    const mmUrl = new URL('https://api.mymemory.translated.net/get');
+    mmUrl.searchParams.set('q', query);
+    mmUrl.searchParams.set('langpair', `${sl}|${tl}`);
+    const res = await httpGetText(mmUrl.toString(), 6000);
+    if (res.ok) {
+      const parsed = parseMyMemoryJson(res.text, clean, sl, tl);
+      if (parsed) {
+        clientTransCache.set(key, parsed);
+        return parsed;
       }
     }
   } catch {
     // offline fallback
   }
 
-  return OFFLINE_WORD_DICT[clean.toLowerCase()] ?? clean;
+  // 3. Offline Airplane Mode dictionary
+  if (sl.toLowerCase() === 'en' && tl.toLowerCase() === 'tr') {
+    const dictHit = OFFLINE_WORD_DICT[clean.toLowerCase()];
+    if (dictHit) return dictHit;
+  }
+
+  return '';
+}
+
+/**
+ * Translates an array of lines reliably in chunks via CORS-free `httpGetText` on iOS,
+ * recovering shifted line counts via ` ||| ` separator and per-line fallback.
+ */
+async function translateBatchSmart(lines: string[], sl: string, tl = 'tr'): Promise<string[]> {
+  if (lines.length === 0) return [];
+  const results = new Array<string>(lines.length).fill('');
+  const CHUNK_SIZE = 14;
+
+  for (let offset = 0; offset < lines.length; offset += CHUNK_SIZE) {
+    const chunk = lines.slice(offset, offset + CHUNK_SIZE);
+
+    let chunkTranslated: string[] | null = null;
+    try {
+      const url = new URL('https://translate.googleapis.com/translate_a/single');
+      url.searchParams.set('client', 'gtx');
+      url.searchParams.set('sl', sl);
+      url.searchParams.set('tl', tl);
+      url.searchParams.set('dt', 't');
+      url.searchParams.set('q', chunk.join('\n'));
+      const res = await httpGetText(url.toString(), 8000);
+      if (res.ok) {
+        const parsed = JSON.parse(res.text) as Array<Array<[string, string]>>;
+        const split = (parsed[0] ?? [])
+          .map((p) => p[0])
+          .join('')
+          .split('\n')
+          .map((s) => s.trim());
+        if (split.length === chunk.length) {
+          chunkTranslated = split;
+        }
+      }
+    } catch {
+      // try delimiter fallback
+    }
+
+    if (!chunkTranslated) {
+      try {
+        const url = new URL('https://translate.googleapis.com/translate_a/single');
+        url.searchParams.set('client', 'gtx');
+        url.searchParams.set('sl', sl);
+        url.searchParams.set('tl', tl);
+        url.searchParams.set('dt', 't');
+        url.searchParams.set('q', chunk.join(' ||| '));
+        const res = await httpGetText(url.toString(), 8000);
+        if (res.ok) {
+          const parsed = JSON.parse(res.text) as Array<Array<[string, string]>>;
+          const split = (parsed[0] ?? [])
+            .map((p) => p[0])
+            .join('')
+            .split(/\s*\|\|\|\s*/)
+            .map((s) => s.trim());
+          if (split.length === chunk.length) {
+            chunkTranslated = split;
+          }
+        }
+      } catch {
+        // fall through to individual lines
+      }
+    }
+
+    const missingIndices: number[] = [];
+    for (let i = 0; i < chunk.length; i++) {
+      const candidate = chunkTranslated?.[i] ?? '';
+      if (candidate && !isUntranslatedEcho(chunk[i], candidate, sl, tl)) {
+        results[offset + i] = candidate;
+      } else {
+        missingIndices.push(i);
+      }
+    }
+
+    // Retry missing/echoed lines individually with capped concurrency
+    if (missingIndices.length > 0) {
+      const CONCURRENCY = 4;
+      let cursor = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, missingIndices.length) }, async () => {
+          while (cursor < missingIndices.length) {
+            const idx = missingIndices[cursor++];
+            const tr = await translateTextSmart(chunk[idx], sl, tl);
+            if (tr && !isUntranslatedEcho(chunk[idx], tr, sl, tl)) {
+              results[offset + idx] = tr;
+            }
+          }
+        })
+      );
+    }
+  }
+
+  return results;
 }
 
 function extractKeyPhraseLocal(sentence: string): string {
   const words = sentence
-    .replace(/[^a-zA-Z0-9\s'-]/g, ' ')
+    .replace(/[^a-zA-Z0-9\u00C0-\u024F\s'-]/g, ' ')
     .split(/\s+/)
     .filter((w) => w.length > 2);
   if (words.length <= 3) return words.join(' ') || sentence.slice(0, 28);
@@ -298,7 +632,7 @@ function extractKeyPhraseLocal(sentence: string): string {
 
 /**
  * Imports any user-pasted text into a bilingual podcast episode on BOTH
- * desktop server (`/api/import-text`) and standalone iOS (100% client-side + HTTPS translate).
+ * desktop server (`/api/import-text`) and standalone iOS (100% client-side + CORS-free translate).
  */
 export async function importCustomTextSmart(params: {
   title: string;
@@ -341,36 +675,16 @@ export async function importCustomTextSmart(params: {
   const keyPhrases = sentences.map((s) => extractKeyPhraseLocal(s));
 
   const batchLines = [rawTitle, ...sentences, ...keyPhrases];
-  let translatedLines: string[] = [];
-  try {
-    const url = new URL('https://translate.googleapis.com/translate_a/single');
-    url.searchParams.set('client', 'gtx');
-    url.searchParams.set('sl', params.lang);
-    url.searchParams.set('tl', 'tr');
-    url.searchParams.set('dt', 't');
-    url.searchParams.set('q', batchLines.join('\n'));
-    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(6500) });
-    if (res.ok) {
-      const data = (await res.json()) as Array<Array<[string, string]>>;
-      const split = data[0]
-        .map((p) => p[0])
-        .join('')
-        .split('\n')
-        .map((s) => s.trim());
-      if (split.length === batchLines.length) translatedLines = split;
-    }
-  } catch {
-    // offline fallback
-  }
+  const translatedLines = await translateBatchSmart(batchLines, params.lang, 'tr');
 
-  const titleTr = translatedLines[0] || (await translateTextSmart(rawTitle, params.lang, 'tr'));
+  const titleTr = translatedLines[0] || (await translateTextSmart(rawTitle, params.lang, 'tr')) || rawTitle;
   const segments: PodcastSegment[] = sentences.map((sentence, idx) => ({
     id: `imp-${Date.now()}-${idx}`,
     chapter: `Bölüm ${idx + 1}`,
     targetText: sentence,
-    turkishText: translatedLines[1 + idx] || sentence,
+    turkishText: translatedLines[1 + idx] || 'Çeviri çevrimdışı modda hazır değil.',
     keyPhrase: keyPhrases[idx],
-    keyPhraseTr: translatedLines[1 + sentences.length + idx] || keyPhrases[idx],
+    keyPhraseTr: translatedLines[1 + sentences.length + idx] || '',
     noteTr: '',
   }));
 
@@ -378,7 +692,7 @@ export async function importCustomTextSmart(params: {
     id: `imported-${Date.now()}`,
     lang: params.lang,
     level: params.level,
-    title: titleTr || rawTitle,
+    title: titleTr,
     titleTarget: rawTitle,
     subtitle: 'Kendi Metnin',
     durationMin: Math.max(1, Math.round((sentences.length * 14) / 60)),
@@ -391,57 +705,192 @@ export async function importCustomTextSmart(params: {
   };
 }
 
-const NATIVE_RSS_CACHE_KEY = 'liravo_native_rss_v1';
-const NATIVE_RSS_TTL_MS = 20 * 60_000;
+const LEGACY_NATIVE_RSS_CACHE_KEY = 'liravo_native_rss_v1';
+const NATIVE_RSS_CACHE_PREFIX = 'liravo_native_rss_v2_';
+const NATIVE_RSS_TTL_MS = 15 * 60_000;
 
-const NATIVE_RSS_FEEDS: Array<{
+interface NativeFeedConfig {
+  id: string;
   url: string;
-  category: 'tech' | 'world' | 'science';
+  category: PodcastCategory;
   sourceLabel: string;
   fallbackImg: string;
   level: CefrLevel;
-}> = [
-  {
-    url: 'https://feeds.bbci.co.uk/news/technology/rss.xml',
-    category: 'tech',
-    sourceLabel: 'BBC Tech',
-    fallbackImg: REAL_PHOTOS.city,
-    level: 'B1',
-  },
-  {
-    url: 'https://feeds.bbci.co.uk/news/world/rss.xml',
-    category: 'world',
-    sourceLabel: 'BBC World',
-    fallbackImg: REAL_PHOTOS.kyoto,
-    level: 'B1',
-  },
-  {
-    url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml',
-    category: 'science',
-    sourceLabel: 'BBC Science',
-    fallbackImg: REAL_PHOTOS.space,
-    level: 'B2',
-  },
-];
+  maxArticles: number;
+}
 
-function stripXmlTags(s: string): string {
-  return s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+const NATIVE_RSS_FEEDS_BY_LANG: Record<LangCode, NativeFeedConfig[]> = {
+  en: [
+    {
+      id: 'guardian-tech',
+      url: 'https://www.theguardian.com/technology/rss',
+      category: 'tech',
+      sourceLabel: 'The Guardian · Teknoloji',
+      fallbackImg: REAL_PHOTOS.city,
+      level: 'B2',
+      maxArticles: 3,
+    },
+    {
+      id: 'bbc-tech',
+      url: 'https://feeds.bbci.co.uk/news/technology/rss.xml',
+      category: 'tech',
+      sourceLabel: 'BBC Technology',
+      fallbackImg: REAL_PHOTOS.city,
+      level: 'B1',
+      maxArticles: 3,
+    },
+    {
+      id: 'bbc-world',
+      url: 'https://feeds.bbci.co.uk/news/world/rss.xml',
+      category: 'world',
+      sourceLabel: 'BBC World',
+      fallbackImg: REAL_PHOTOS.kyoto,
+      level: 'B1',
+      maxArticles: 3,
+    },
+    {
+      id: 'bbc-science',
+      url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml',
+      category: 'science',
+      sourceLabel: 'BBC Science',
+      fallbackImg: REAL_PHOTOS.space,
+      level: 'B1',
+      maxArticles: 3,
+    },
+    {
+      id: 'bbc-business',
+      url: 'https://feeds.bbci.co.uk/news/business/rss.xml',
+      category: 'business',
+      sourceLabel: 'BBC Business',
+      fallbackImg: REAL_PHOTOS.city,
+      level: 'B2',
+      maxArticles: 2,
+    },
+    {
+      id: 'guardian-culture',
+      url: 'https://www.theguardian.com/culture/rss',
+      category: 'culture',
+      sourceLabel: 'The Guardian · Kültür',
+      fallbackImg: REAL_PHOTOS.library,
+      level: 'B2',
+      maxArticles: 2,
+    },
+    {
+      id: 'guardian-sport',
+      url: 'https://www.theguardian.com/sport/rss',
+      category: 'sport',
+      sourceLabel: 'The Guardian · Spor',
+      fallbackImg: REAL_PHOTOS.city,
+      level: 'B1',
+      maxArticles: 2,
+    },
+  ],
+  es: [
+    {
+      id: 'bbc-mundo',
+      url: 'https://feeds.bbci.co.uk/mundo/rss.xml',
+      category: 'world',
+      sourceLabel: 'BBC Mundo',
+      fallbackImg: REAL_PHOTOS.city,
+      level: 'B1',
+      maxArticles: 6,
+    },
+  ],
+  de: [
+    {
+      id: 'dw-deutsch',
+      url: 'https://rss.dw.com/xml/rss-de-all',
+      category: 'world',
+      sourceLabel: 'DW Deutsch',
+      fallbackImg: REAL_PHOTOS.city,
+      level: 'B1',
+      maxArticles: 6,
+    },
+  ],
+  ja: [
+    {
+      id: 'nhk-news',
+      url: 'https://www3.nhk.or.jp/rss/news/cat0.xml',
+      category: 'world',
+      sourceLabel: 'NHK News',
+      fallbackImg: REAL_PHOTOS.kyoto,
+      level: 'B1',
+      maxArticles: 6,
+    },
+  ],
+};
+
+function buildLiveDailyBriefingNative(articles: BilingualPodcast[]): BilingualPodcast | null {
+  const picks = articles.filter((a) => ['tech', 'world', 'science'].includes(a.category)).slice(0, 8);
+  if (picks.length < 3) return null;
+
+  const segments: PodcastSegment[] = [];
+  picks.forEach((art, idx) => {
+    const headline = art.segments[0];
+    const lead = art.segments[1];
+    if (headline) {
+      segments.push({
+        ...headline,
+        id: `live-brief-${idx}-h`,
+        chapter: `${idx + 1}. ${art.sourceLabel}`,
+      });
+    }
+    if (lead) {
+      segments.push({
+        ...lead,
+        id: `live-brief-${idx}-b`,
+        chapter: `${idx + 1}. ${art.sourceLabel} · Detay`,
+      });
+    }
+  });
+
+  return {
+    id: 'live-daily-audio-briefing',
+    lang: 'en',
+    level: 'B1',
+    title: 'Günün Sesli Teknoloji & Dünya Bülteni',
+    titleTarget: 'Today’s Global & Tech Briefing',
+    subtitle: `${picks.length} güncel BBC ve The Guardian haberinden kesintisiz çevirili sesli bülten`,
+    durationMin: Math.max(8, Math.round(segments.length * 0.85)),
+    category: 'tech',
+    isLiveNews: true,
+    isBriefing: true,
+    sourceLabel: 'BBC & The Guardian',
+    publishedAt: 'Canlı Bülten',
+    coverImage: picks[0].coverImage,
+    introTr: 'Bugünün öne çıkan teknoloji, bilim ve dünya haberleri.',
+    segments,
+  };
 }
 
 /**
- * Fetches live BBC RSS feeds directly from iOS via native URLSession (`LiravoHttp`)
- * with zero CORS errors, translates headlines & lead sentences to Turkish,
- * and caches results for 20 minutes. Always returns [] gracefully if offline.
+ * Fetches live multi-desk RSS feeds directly from iOS via native URLSession (`LiravoHttp`)
+ * with zero CORS errors, translates headlines, paragraphs & key phrases cleanly to Turkish,
+ * builds a live Daily Audio Briefing (for EN), and caches results for 15 minutes.
  */
-export async function fetchLiveRssNewsNative(forceRefresh = false): Promise<BilingualPodcast[]> {
+export async function fetchLiveRssNewsNative(
+  lang: LangCode = 'en',
+  forceRefresh = false
+): Promise<BilingualPodcast[]> {
   if (!isNativeApp()) return [];
 
+  try {
+    localStorage.removeItem(LEGACY_NATIVE_RSS_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+
+  const cacheKey = `${NATIVE_RSS_CACHE_PREFIX}${lang}`;
   if (!forceRefresh) {
     try {
-      const raw = localStorage.getItem(NATIVE_RSS_CACHE_KEY);
+      const raw = localStorage.getItem(cacheKey);
       if (raw) {
         const cached = JSON.parse(raw) as { ts: number; items: BilingualPodcast[] };
-        if (Date.now() - cached.ts < NATIVE_RSS_TTL_MS && Array.isArray(cached.items) && cached.items.length > 0) {
+        if (
+          Date.now() - cached.ts < NATIVE_RSS_TTL_MS &&
+          Array.isArray(cached.items) &&
+          cached.items.length > 0
+        ) {
           return cached.items;
         }
       }
@@ -450,129 +899,156 @@ export async function fetchLiveRssNewsNative(forceRefresh = false): Promise<Bili
     }
   }
 
-  const rawEntries: Array<{
-    titleEn: string;
-    descEn: string;
+  const feeds = NATIVE_RSS_FEEDS_BY_LANG[lang] ?? [];
+  if (feeds.length === 0) return [];
+
+  interface ParsedFeedItem {
+    desk: NativeFeedConfig;
+    idx: number;
+    rawTitle: string;
+    sentences: string[];
+    keyPhrases: string[];
     link: string;
     img: string;
-    category: 'tech' | 'world' | 'science';
-    sourceLabel: string;
-    level: CefrLevel;
-  }> = [];
+    publishedAt: string;
+  }
 
-  await Promise.all(
-    NATIVE_RSS_FEEDS.map(async (feed) => {
+  const perDeskLists = await Promise.all(
+    feeds.map(async (desk): Promise<ParsedFeedItem[]> => {
       try {
-        const res = await LiravoHttp.fetchText({ url: feed.url });
-        if (!res?.text || res.status >= 400) return;
-        const doc = new DOMParser().parseFromString(res.text, 'text/xml');
-        const items = Array.from(doc.querySelectorAll('item')).slice(0, 3);
-        for (const item of items) {
-          const titleEn = stripXmlTags(item.querySelector('title')?.textContent || '');
-          const descEn = stripXmlTags(item.querySelector('description')?.textContent || '');
-          const link = (item.querySelector('link')?.textContent || '').trim();
-          const thumb =
-            item.getElementsByTagName('media:thumbnail')[0]?.getAttribute('url') ||
-            item.getElementsByTagName('media:content')[0]?.getAttribute('url') ||
-            feed.fallbackImg;
-          if (titleEn.length >= 12 && descEn.length >= 18) {
-            rawEntries.push({
-              titleEn,
-              descEn,
-              link,
-              img: thumb.startsWith('http') ? thumb : feed.fallbackImg,
-              category: feed.category,
-              sourceLabel: feed.sourceLabel,
-              level: feed.level,
-            });
-          }
+        const res = await httpGetText(desk.url, 9000);
+        if (!res.ok) return [];
+
+        const rawBlocks = [...res.text.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)]
+          .slice(0, desk.maxArticles)
+          .map((m) => m[1]);
+
+        const out: ParsedFeedItem[] = [];
+        for (let idx = 0; idx < rawBlocks.length; idx++) {
+          const block = rawBlocks[idx];
+          const titleM = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+          const descM = block.match(/<description[^>]*>([\s\S]*?)<\/description>/i);
+          const linkM = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
+          const dateM = block.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i);
+
+          const rawTitle = titleM ? decodeHtmlEntities(titleM[1]) : '';
+          if (!rawTitle || rawTitle.length < 6) continue;
+
+          const titleSentence = /[.!?。！？]$/.test(rawTitle) ? rawTitle : `${rawTitle}.`;
+          const bodySentences = descM ? stripHtmlToSentences(descM[1], 5) : [];
+          const sentences = [titleSentence, ...bodySentences.filter((s) => s !== titleSentence)].slice(
+            0,
+            6
+          );
+          if (sentences.length === 0) continue;
+
+          const keyPhrases = sentences.map((s) => extractKeyPhraseLocal(s));
+          out.push({
+            desk,
+            idx,
+            rawTitle,
+            sentences,
+            keyPhrases,
+            link: linkM ? decodeHtmlEntities(linkM[1]) : '',
+            img: extractBestPhotoUrl(block, desk.fallbackImg),
+            publishedAt: dateM ? formatRelativeTimeTr(decodeHtmlEntities(dateM[1])) : 'Bugün',
+          });
         }
+        return out;
       } catch {
-        // ignore single feed error
+        return [];
       }
     })
   );
 
-  if (rawEntries.length === 0) return [];
-
-  // Batch translate all titles + descriptions in 1 fast HTTPS call
-  const batchLines: string[] = [];
-  for (const e of rawEntries) {
-    batchLines.push(e.titleEn);
-    batchLines.push(e.descEn);
-  }
-
-  let translated: string[] = [];
-  try {
-    const url = new URL('https://translate.googleapis.com/translate_a/single');
-    url.searchParams.set('client', 'gtx');
-    url.searchParams.set('sl', 'en');
-    url.searchParams.set('tl', 'tr');
-    url.searchParams.set('dt', 't');
-    url.searchParams.set('q', batchLines.join('\n'));
-    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(5500) });
-    if (res.ok) {
-      const data = (await res.json()) as Array<Array<[string, string]>>;
-      const lines = data[0]
-        .map((p) => p[0])
-        .join('')
-        .split('\n')
-        .map((s) => s.trim());
-      if (lines.length === batchLines.length) translated = lines;
+  // Interleave items across desks so categories stay diverse in "Tümü"
+  const interleaved: ParsedFeedItem[] = [];
+  const maxLen = Math.max(0, ...perDeskLists.map((list) => list.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const list of perDeskLists) {
+      if (list[i]) interleaved.push(list[i]);
     }
-  } catch {
-    // fallback to English text if translate unavailable
   }
 
-  const podcasts: BilingualPodcast[] = rawEntries.map((entry, idx) => {
-    const titleTr = translated[idx * 2] || entry.titleEn;
-    const descTr = translated[idx * 2 + 1] || entry.descEn;
-    const kp1 = extractKeyPhraseLocal(entry.titleEn);
-    const kp2 = extractKeyPhraseLocal(entry.descEn);
+  if (interleaved.length === 0) return [];
 
-    return {
-      id: `native-rss-${entry.category}-${idx}-${entry.titleEn.slice(0, 18).replace(/\W+/g, '').toLowerCase()}`,
-      lang: 'en',
-      level: entry.level,
-      title: titleTr,
-      titleTarget: entry.titleEn,
-      subtitle: `${entry.sourceLabel} · Canlı`,
-      durationMin: 2,
-      category: entry.category,
+  // Flatten sentences + key phrases for chunked CORS-free translation
+  const allLines: string[] = [];
+  const offsets: Array<{ sentStart: number; sentCount: number; kpStart: number }> = [];
+  for (const item of interleaved) {
+    const sentStart = allLines.length;
+    allLines.push(...item.sentences);
+    const kpStart = allLines.length;
+    allLines.push(...item.keyPhrases);
+    offsets.push({ sentStart, sentCount: item.sentences.length, kpStart });
+  }
+
+  const translatedAll = await translateBatchSmart(allLines, lang, 'tr');
+
+  const podcasts: BilingualPodcast[] = [];
+  for (let i = 0; i < interleaved.length; i++) {
+    const item = interleaved[i];
+    const { sentStart, sentCount, kpStart } = offsets[i];
+    const sentTr = translatedAll.slice(sentStart, sentStart + sentCount);
+    const kpTr = translatedAll.slice(kpStart, kpStart + sentCount);
+
+    const rawTitleTr = (sentTr[0] ?? '').replace(/\.$/, '').trim();
+    // Skip articles whose headline completely failed to translate (avoid English-to-English cards)
+    if (!rawTitleTr || isUntranslatedEcho(item.rawTitle, rawTitleTr, lang, 'tr')) {
+      continue;
+    }
+
+    const segments: PodcastSegment[] = item.sentences.map((targetText, sIdx) => {
+      const trText = (sentTr[sIdx] ?? '').trim();
+      const kpTextTr = (kpTr[sIdx] ?? '').trim();
+      return {
+        id: `nrss-${item.desk.id}-${item.idx}-s${sIdx}`,
+        chapter: sIdx === 0 ? 'Manşet' : `Paragraf ${sIdx}`,
+        targetText,
+        turkishText: trText || rawTitleTr,
+        keyPhrase: item.keyPhrases[sIdx],
+        keyPhraseTr: kpTextTr || (trText ? trText.split(' ').slice(0, 4).join(' ') : ''),
+        noteTr: `${item.desk.sourceLabel} güncel haber metni.`,
+      };
+    });
+
+    podcasts.push({
+      id: `native-rss-${item.desk.id}-${item.idx}-${item.rawTitle
+        .slice(0, 18)
+        .replace(/\W+/g, '')
+        .toLowerCase()}`,
+      lang,
+      level: item.desk.level,
+      title: rawTitleTr,
+      titleTarget: item.rawTitle,
+      subtitle: (sentTr[1] || '').trim() || `${item.desk.sourceLabel} · ${item.publishedAt}`,
+      durationMin: Math.max(2, Math.round(segments.length * 0.9)),
+      category: item.desk.category,
       isLiveNews: true,
-      sourceLabel: entry.sourceLabel,
-      sourceUrl: entry.link || undefined,
-      publishedAt: 'Bugün',
-      coverImage: entry.img,
-      introTr: '',
-      segments: [
-        {
-          id: `nrss-${idx}-1`,
-          chapter: 'Manşet',
-          targetText: entry.titleEn.endsWith('.') ? entry.titleEn : `${entry.titleEn}.`,
-          turkishText: titleTr,
-          keyPhrase: kp1,
-          keyPhraseTr: titleTr.split(' ').slice(0, 4).join(' '),
-          noteTr: `${entry.sourceLabel} canlı manşet.`,
-        },
-        {
-          id: `nrss-${idx}-2`,
-          chapter: 'Özet',
-          targetText: entry.descEn,
-          turkishText: descTr,
-          keyPhrase: kp2,
-          keyPhraseTr: descTr.split(' ').slice(0, 4).join(' '),
-          noteTr: 'Güncel haber özeti.',
-        },
-      ],
-    };
-  });
+      sourceLabel: item.desk.sourceLabel,
+      sourceUrl: item.link || undefined,
+      publishedAt: item.publishedAt,
+      coverImage: item.img,
+      introTr: `${item.desk.sourceLabel} güncel haber metni.`,
+      segments,
+    });
+  }
+
+  if (podcasts.length === 0) return [];
+
+  const finalItems =
+    lang === 'en'
+      ? (() => {
+          const briefing = buildLiveDailyBriefingNative(podcasts);
+          return briefing ? [briefing, ...podcasts] : podcasts;
+        })()
+      : podcasts;
 
   try {
-    localStorage.setItem(NATIVE_RSS_CACHE_KEY, JSON.stringify({ ts: Date.now(), items: podcasts }));
+    localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), items: finalItems }));
   } catch {
     // ignore quota
   }
 
-  return podcasts;
+  return finalItems;
 }

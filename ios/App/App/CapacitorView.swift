@@ -3,6 +3,9 @@ import UIKit
 import Capacitor
 import AVFoundation
 import CryptoKit
+#if canImport(SherpaOnnx)
+import SherpaOnnx
+#endif
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> LiravoBridgeViewController {
@@ -112,9 +115,11 @@ public class LiravoHttpPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("Invalid URL")
             return
         }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8.0)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12.0)
         req.httpMethod = "GET"
         req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        req.setValue("tr-TR,tr;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        req.setValue("*/*", forHTTPHeaderField: "Accept")
 
         URLSession.shared.dataTask(with: req) { data, response, error in
             if let error = error {
@@ -125,6 +130,525 @@ public class LiravoHttpPlugin: CAPPlugin, CAPBridgedPlugin {
             let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
             call.resolve(["status": status, "text": body])
         }.resume()
+    }
+}
+
+// MARK: - On-Device Turkish IPA Phonemizer (Pure Swift, espeak-ng tr_rules compatible, zero GPL)
+private enum TurkishIpaPhonemizer {
+    private static let trLocale = Locale(identifier: "tr_TR")
+    private static let vowels: Set<Character> = ["a", "e", "ı", "i", "o", "ö", "u", "ü", "â", "î", "û"]
+    private static let frontVowels: Set<Character> = ["e", "i", "ö", "ü", "î", "û"]
+    private static let backVowels: Set<Character> = ["a", "ı", "o", "u", "â"]
+    private static let elLoweringTriggers: Set<Character> = ["r", "l", "m", "n"]
+
+    private static let brandRules: [(String, String)] = [
+        ("\\bOpenAI\\b", "Opın Eyay"),
+        ("\\bChatGPT\\b", "Çet Cipiti"),
+        ("\\bApple\\b", "Epıl"),
+        ("\\biPhone\\b", "Ayfon"),
+        ("\\biPad\\b", "Ayped"),
+        ("\\bMacBook\\b", "Mekbuk"),
+        ("\\bGoogle\\b", "Gugıl"),
+        ("\\bMicrosoft\\b", "Maykrosoft"),
+        ("\\bNVIDIA\\b", "Envidya"),
+        ("\\bSpaceX\\b", "Speys İks"),
+        ("\\bYouTube\\b", "Yutub"),
+        ("\\bWhatsApp\\b", "Vatsap"),
+        ("\\bNetflix\\b", "Netfliks"),
+        ("\\bSpotify\\b", "Spotifay"),
+        ("\\bWi-?Fi\\b", "Vayfay"),
+        ("\\bBluetooth\\b", "Blutut"),
+        ("\\bBBC\\b", "Bibisi"),
+        ("\\bGuardian\\b", "Gardiyın"),
+        ("\\bPDF\\b", "Pidiyef"),
+        ("\\biOS\\b", "Ayos"),
+        ("\\bAI\\b", "Eyay"),
+        ("\\bCEO\\b", "Siyo"),
+        ("\\bUSB\\b", "Yuesbi"),
+    ]
+
+    private static let unstressedSuffixes = [
+        "acakmış", "ecekmiş",
+        "ıyorum", "iyorum", "uyorum", "üyorum",
+        "ıyorsun", "iyorsun", "uyorsun", "üyorsun",
+        "ıyor", "iyor", "uyor", "üyor",
+        "sınız", "siniz", "sunuz", "sünüz",
+        "dınız", "diniz", "dunuz", "dünüz",
+        "tınız", "tiniz", "tunuz", "tünüz",
+        "mış", "miş", "muş", "müş",
+        "dır", "dir", "dur", "dür",
+        "tır", "tir", "tur", "tür",
+        "sın", "sin", "sun", "sün",
+        "lar", "ler",
+        "ken",
+        "mı", "mi", "mu", "mü",
+        "la", "le",
+    ]
+
+    private static func numberToTurkish(_ n: Int) -> String {
+        if n == 0 { return "sıfır" }
+        if n < 0 { return "eksi \(numberToTurkish(-n))" }
+
+        let ones = ["", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"]
+        let tens = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"]
+
+        func underThousand(_ v: Int) -> String {
+            var parts: [String] = []
+            let h = v / 100
+            let t = (v % 100) / 10
+            let o = v % 10
+            if h == 1 { parts.append("yüz") }
+            else if h > 1 { parts.append("\(ones[h]) yüz") }
+            if t > 0 { parts.append(tens[t]) }
+            if o > 0 { parts.append(ones[o]) }
+            return parts.joined(separator: " ")
+        }
+
+        var parts: [String] = []
+        let millions = n / 1_000_000
+        let thousands = (n % 1_000_000) / 1_000
+        let rest = n % 1_000
+
+        if millions > 0 {
+            parts.append("\(underThousand(millions)) milyon")
+        }
+        if thousands == 1 {
+            parts.append("bin")
+        } else if thousands > 1 {
+            parts.append("\(underThousand(thousands)) bin")
+        }
+        if rest > 0 {
+            parts.append(underThousand(rest))
+        }
+        return parts.joined(separator: " ")
+    }
+
+    static func normalizeText(_ raw: String) -> String {
+        var out = raw
+            .replacingOccurrences(of: "\u{201C}", with: "\"")
+            .replacingOccurrences(of: "\u{201D}", with: "\"")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "—", with: ", ")
+            .replacingOccurrences(of: "–", with: ", ")
+
+        for (pattern, repl) in brandRules {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                let range = NSRange(out.startIndex..., in: out)
+                out = regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: repl)
+            }
+        }
+
+        // Convert "%25" -> "yüzde yirmi beş"
+        if let pctRegex = try? NSRegularExpression(pattern: "%(\\d{1,6})", options: []) {
+            let matches = pctRegex.matches(in: out, options: [], range: NSRange(out.startIndex..., in: out)).reversed()
+            for m in matches {
+                if let numRange = Range(m.range(at: 1), in: out),
+                   let fullRange = Range(m.range, in: out),
+                   let val = Int(out[numRange]) {
+                    out.replaceSubrange(fullRange, with: "yüzde \(numberToTurkish(val))")
+                }
+            }
+        }
+
+        // Convert standalone integers (0..999_999_999) into spoken Turkish words
+        if let numRegex = try? NSRegularExpression(pattern: "\\b(\\d{1,9})\\b", options: []) {
+            let matches = numRegex.matches(in: out, options: [], range: NSRange(out.startIndex..., in: out)).reversed()
+            for m in matches {
+                if let numRange = Range(m.range(at: 1), in: out),
+                   let fullRange = Range(m.range, in: out),
+                   let val = Int(out[numRange]) {
+                    out.replaceSubrange(fullRange, with: numberToTurkish(val))
+                }
+            }
+        }
+
+        return out.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func isVowel(_ ch: Character?) -> Bool {
+        guard let ch else { return false }
+        return vowels.contains(ch)
+    }
+
+    private static func isConsonant(_ ch: Character?) -> Bool {
+        guard let ch else { return false }
+        return ch.isLetter && !vowels.contains(ch)
+    }
+
+    private static func splitSentences(_ text: String) -> [String] {
+        var sentences: [String] = []
+        var current = ""
+        for ch in text {
+            current.append(ch)
+            if ch == "." || ch == "!" || ch == "?" || ch == "…" {
+                let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    sentences.append(trimmed.replacingOccurrences(of: "…", with: "."))
+                }
+                current = ""
+            }
+        }
+        let tail = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty {
+            sentences.append(tail)
+        }
+        return sentences
+    }
+
+    private static func phonemizeWord(_ rawWord: String) -> String {
+        let lower = rawWord.lowercased(with: trLocale)
+        let chars = Array(lower)
+        if chars.isEmpty { return "" }
+
+        var vowelIndices: [Int] = []
+        for (idx, ch) in chars.enumerated() where vowels.contains(ch) {
+            vowelIndices.append(idx)
+        }
+
+        // Determine stressed vowel index (default: last vowel; step back before unstressed suffixes)
+        var stressedCharIdx: Int = vowelIndices.last ?? -1
+        if vowelIndices.count >= 2 {
+            let cleanAlpha = String(chars.filter { $0.isLetter })
+            for suf in unstressedSuffixes where cleanAlpha.hasSuffix(suf) && cleanAlpha.count > suf.count + 1 {
+                stressedCharIdx = vowelIndices[vowelIndices.count - 2]
+                break
+            }
+        }
+
+        var out = ""
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
+            let prev: Character? = i > 0 ? chars[i - 1] : nil
+            let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+            let next2: Character? = i + 2 < chars.count ? chars[i + 2] : nil
+
+            if ch == "'" || ch == "\u{2019}" {
+                i += 1
+                continue
+            }
+
+            if i == stressedCharIdx && vowelIndices.count > 1 {
+                out.append("\u{02C8}") // ˈ primary stress
+            }
+
+            switch ch {
+            case "a", "â":
+                out.append("a")
+            case "e":
+                if let n = next, elLoweringTriggers.contains(n), (next2 == nil || isConsonant(next2)) {
+                    out.append("\u{00E6}") // æ
+                } else if next == nil || (isConsonant(next) && isConsonant(next2)) {
+                    out.append("\u{025B}") // ɛ
+                } else {
+                    out.append("e")
+                }
+            case "ı":
+                out.append("\u{026F}") // ɯ
+            case "i", "î":
+                if next == nil || (isConsonant(next) && isConsonant(next2)) {
+                    out.append("\u{026A}") // ɪ
+                } else {
+                    out.append("i")
+                }
+            case "o", "ô":
+                if next == nil || (isConsonant(next) && isConsonant(next2)) {
+                    out.append("\u{0254}") // ɔ
+                } else {
+                    out.append("o")
+                }
+            case "ö":
+                out.append("\u{0153}") // œ
+            case "u", "û":
+                if next == nil || (isConsonant(next) && isConsonant(next2)) {
+                    out.append("\u{028A}") // ʊ
+                } else {
+                    out.append("u")
+                }
+            case "ü":
+                if next == nil || (isConsonant(next) && isConsonant(next2)) {
+                    out.append("\u{028F}") // ʏ
+                } else {
+                    out.append("y")
+                }
+            case "b":
+                out.append("b")
+            case "c":
+                out.append("d\u{0292}") // dʒ
+            case "ç":
+                out.append("t\u{0283}") // tʃ
+            case "d":
+                out.append("d")
+            case "f":
+                out.append("f")
+            case "g":
+                let isPalatal = (next.map { frontVowels.contains($0) } ?? false) || (prev.map { frontVowels.contains($0) } ?? false)
+                out.append(isPalatal ? "\u{025F}" : "\u{0261}") // ɟ vs ɡ
+            case "ğ":
+                if prev == "e" || prev == "i" || prev == "î" {
+                    out.append("j")
+                } else {
+                    out.append("\u{02D0}") // ː vowel lengthening
+                    if let p = prev, let n = next, p == n {
+                        i += 1
+                    }
+                }
+            case "h":
+                out.append("h")
+            case "j":
+                out.append("\u{0292}") // ʒ
+            case "k":
+                let isPalatal = (next.map { frontVowels.contains($0) } ?? false) || (prev.map { frontVowels.contains($0) } ?? false)
+                out.append(isPalatal ? "c" : "k")
+            case "l":
+                let isVelar = (next.map { backVowels.contains($0) } ?? false) || (prev.map { backVowels.contains($0) } ?? false)
+                out.append(isVelar ? "\u{026B}" : "l") // ɫ vs l
+            case "m":
+                out.append("m")
+            case "n":
+                out.append("n")
+            case "p":
+                out.append("p")
+            case "q":
+                out.append("k")
+            case "r":
+                if isVowel(prev) && isVowel(next) {
+                    out.append("\u{027E}") // ɾ
+                } else {
+                    out.append("r")
+                }
+            case "s":
+                out.append("s")
+            case "ş":
+                out.append("\u{0283}") // ʃ
+            case "t":
+                out.append("t")
+            case "v":
+                out.append("v")
+            case "w":
+                out.append("v")
+            case "x":
+                out.append("ks")
+            case "y":
+                out.append("j")
+            case "z":
+                out.append("z")
+            default:
+                break
+            }
+            i += 1
+        }
+        return out
+    }
+
+    static func phonemizeToCodepoints(
+        _ rawText: String,
+        allowedCodepoints: Set<Int32>
+    ) -> [[Int32]] {
+        let normalized = normalizeText(rawText)
+        if normalized.isEmpty { return [] }
+
+        let sentences = splitSentences(normalized)
+        var result: [[Int32]] = []
+
+        for sentence in sentences {
+            var ipa = ""
+            var currentWord = ""
+
+            func flushWord() {
+                if !currentWord.isEmpty {
+                    ipa.append(phonemizeWord(currentWord))
+                    currentWord = ""
+                }
+            }
+
+            for ch in sentence {
+                if ch.isLetter || ch == "'" || ch == "\u{2019}" {
+                    currentWord.append(ch)
+                } else {
+                    flushWord()
+                    if ch.isWhitespace {
+                        if ipa.last != " " { ipa.append(" ") }
+                    } else if ch == "," || ch == "." || ch == "!" || ch == "?" || ch == ":" || ch == ";" || ch == "-" || ch == "(" || ch == ")" {
+                        ipa.append(ch)
+                    }
+                }
+            }
+            flushWord()
+
+            let trimmedIpa = ipa.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedIpa.isEmpty { continue }
+
+            let cps = trimmedIpa.unicodeScalars.compactMap { scalar -> Int32? in
+                let code = Int32(scalar.value)
+                return allowedCodepoints.isEmpty || allowedCodepoints.contains(code) ? code : nil
+            }
+            if !cps.isEmpty {
+                result.append(cps)
+            }
+        }
+        return result
+    }
+}
+
+// MARK: - On-Device Neural Turkish TTS Engine (GitHub k2-fsa/sherpa-onnx + vits-piper-tr_TR-fahrettin-medium)
+private final class SherpaTurkishTtsEngine {
+    private static let queue = DispatchQueue(label: "com.tahafirat.liravo.sherpa-tr", qos: .userInitiated)
+    private static let cacheDir: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        let dir = base.appendingPathComponent("liravo_sherpa_tr_v1", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    private static let stateLock = NSLock()
+    private static var inFlightCallbacks: [String: [(URL?) -> Void]] = [:]
+
+    #if canImport(SherpaOnnx)
+    private static var ttsWrapper: SherpaOnnxOfflineTtsWrapper?
+    private static var initAttempted = false
+    private static var allowedCodepoints: Set<Int32> = []
+
+    private static func loadTokensSet(from tokensPath: String) -> Set<Int32> {
+        guard let content = try? String(contentsOfFile: tokensPath, encoding: .utf8) else {
+            return []
+        }
+        var set = Set<Int32>()
+        for line in content.split(separator: "\n", omittingEmptySubsequences: false) {
+            // Format: "<symbol> <id>" — symbol may itself be a space "  3"
+            guard let lastSpace = line.lastIndex(of: " ") else { continue }
+            let symbolPart = String(line[..<lastSpace])
+            if symbolPart.unicodeScalars.count == 1, let first = symbolPart.unicodeScalars.first {
+                set.insert(Int32(first.value))
+            }
+        }
+        return set
+    }
+
+    private static func ensureLoaded() -> SherpaOnnxOfflineTtsWrapper? {
+        if let existing = ttsWrapper { return existing }
+        if initAttempted { return nil }
+        initAttempted = true
+
+        guard let modelUrl = Bundle.main.url(
+                forResource: "tr_TR-fahrettin-medium",
+                withExtension: "onnx",
+                subdirectory: "public/tts-tr"
+              ),
+              let tokensUrl = Bundle.main.url(
+                forResource: "tokens",
+                withExtension: "txt",
+                subdirectory: "public/tts-tr"
+              ) else {
+            return nil
+        }
+
+        allowedCodepoints = loadTokensSet(from: tokensUrl.path)
+
+        let vits = sherpaOnnxOfflineTtsVitsModelConfig(
+            model: modelUrl.path,
+            tokens: tokensUrl.path,
+            noiseScale: 0.667,
+            noiseScaleW: 0.8,
+            lengthScale: 1.0
+        )
+        let modelConfig = sherpaOnnxOfflineTtsModelConfig(
+            vits: vits,
+            numThreads: 2,
+            debug: 0,
+            provider: "cpu"
+        )
+        var ttsConfig = sherpaOnnxOfflineTtsConfig(
+            model: modelConfig,
+            maxNumSentences: 1,
+            silenceScale: 0.2
+        )
+        let wrapper = SherpaOnnxOfflineTtsWrapper(config: &ttsConfig)
+        ttsWrapper = wrapper
+        return wrapper
+    }
+    #endif
+
+    private static func cacheUrl(for text: String) -> (String, URL) {
+        let norm = TurkishIpaPhonemizer.normalizeText(text)
+        let digest = SHA256.hash(data: Data("tr_fahrettin_v1|\(norm)".utf8))
+            .prefix(16)
+            .map { String(format: "%02x", $0) }
+            .joined()
+        return (digest, cacheDir.appendingPathComponent("\(digest).wav"))
+    }
+
+    static func synthesizeWav(text: String, completion: @escaping (URL?) -> Void) {
+        #if canImport(SherpaOnnx)
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty {
+            completion(nil)
+            return
+        }
+
+        let (key, outUrl) = cacheUrl(for: clean)
+        if FileManager.default.fileExists(atPath: outUrl.path),
+           let attrs = try? FileManager.default.attributesOfItem(atPath: outUrl.path),
+           let size = attrs[.size] as? Int, size > 1024 {
+            completion(outUrl)
+            return
+        }
+
+        stateLock.lock()
+        if var existing = inFlightCallbacks[key] {
+            existing.append(completion)
+            inFlightCallbacks[key] = existing
+            stateLock.unlock()
+            return
+        }
+        inFlightCallbacks[key] = [completion]
+        stateLock.unlock()
+
+        queue.async {
+            var resolvedUrl: URL? = nil
+            if let tts = ensureLoaded() {
+                let codepoints = TurkishIpaPhonemizer.phonemizeToCodepoints(
+                    clean,
+                    allowedCodepoints: allowedCodepoints
+                )
+                if !codepoints.isEmpty {
+                    let genConfig = SherpaOnnxGenerationConfigSwift(
+                        silenceScale: 0.2,
+                        speed: 0.96,
+                        sid: 0,
+                        phonemeCodepoints: codepoints
+                    )
+                    let audio = tts.generateWithConfig(
+                        text: "",
+                        config: genConfig,
+                        callback: nil,
+                        arg: nil
+                    )
+                    if audio.n > 0 {
+                        let tmpUrl = cacheDir.appendingPathComponent("\(key).tmp.wav")
+                        try? FileManager.default.removeItem(at: tmpUrl)
+                        if audio.save(filename: tmpUrl.path) == 1 {
+                            try? FileManager.default.removeItem(at: outUrl)
+                            if (try? FileManager.default.moveItem(at: tmpUrl, to: outUrl)) != nil {
+                                resolvedUrl = outUrl
+                            }
+                        }
+                    }
+                }
+            }
+
+            stateLock.lock()
+            let callbacks = inFlightCallbacks.removeValue(forKey: key) ?? []
+            stateLock.unlock()
+            for cb in callbacks {
+                cb(resolvedUrl)
+            }
+        }
+        #else
+        completion(nil)
+        #endif
     }
 }
 
@@ -386,6 +910,21 @@ private final class EdgeNeuralTtsClient: NSObject {
                             return
                         }
                     case .data(let bin):
+                        if bin.count >= 2 {
+                            let headerLen = (Int(bin[0]) << 8) | Int(bin[1])
+                            let payloadStart = 2 + headerLen
+                            if headerLen > 0, payloadStart < bin.count {
+                                let headerData = bin.subdata(in: 2..<payloadStart)
+                                if let headerStr = String(data: headerData, encoding: .utf8),
+                                   headerStr.contains("Path:audio") {
+                                    let chunk = bin.subdata(in: payloadStart..<bin.endIndex)
+                                    state.lock.lock()
+                                    state.audioBuffer.append(chunk)
+                                    state.lock.unlock()
+                                    break
+                                }
+                            }
+                        }
                         if let range = bin.range(of: audioDelim) {
                             let chunk = bin.subdata(in: range.upperBound..<bin.endIndex)
                             state.lock.lock()
@@ -473,18 +1012,19 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
             ? ["Cem"]
             : ["Daniel", "Arthur", "Oliver", "Evan", "Aaron", "Nathan", "Gordon"]
 
+        // Always prioritize highest voice quality (Premium > Enhanced > Default) first,
+        // then preferred male narrator. Never artificially lower pitch on compact voices!
         let sorted = matching.sorted { a, b in
+            if a.quality.rawValue != b.quality.rawValue {
+                return a.quality.rawValue > b.quality.rawValue
+            }
             let aMale = preferredMale.contains(where: { a.name.localizedCaseInsensitiveContains($0) }) ? 0 : 1
             let bMale = preferredMale.contains(where: { b.name.localizedCaseInsensitiveContains($0) }) ? 0 : 1
-            if aMale != bMale { return aMale < bMale }
-            return a.quality.rawValue > b.quality.rawValue
+            return aMale < bMale
         }
 
         let chosen = sorted.first ?? AVSpeechSynthesisVoice(language: prefix)
-        let isMaleFound = chosen.map { v in preferredMale.contains(where: { v.name.localizedCaseInsensitiveContains($0) }) } ?? false
-        // If completely offline and only default compact voice exists, lower pitch slightly
-        let pitch: Float = isMaleFound ? 0.97 : 0.80
-        return (chosen, pitch)
+        return (chosen, 1.0)
     }
 
     @objc func speakSteps(_ call: CAPPluginCall) {
@@ -543,23 +1083,28 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
                     let nextText = (nextStep["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     let nextLang = (nextStep["lang"] as? String) ?? "en"
                     if !nextText.isEmpty {
-                        EdgeNeuralTtsClient.synthesizeMp3(text: nextText, langCode: nextLang, voiceKey: self.activeVoiceKey, jsRate: self.activeJsRate) { _ in }
+                        if nextLang.lowercased() == "tr" {
+                            SherpaTurkishTtsEngine.synthesizeWav(text: nextText) { _ in }
+                        } else {
+                            EdgeNeuralTtsClient.synthesizeMp3(text: nextText, langCode: nextLang, voiceKey: self.activeVoiceKey, jsRate: self.activeJsRate) { _ in }
+                        }
                     }
                 }
 
-                // 1. Primary: Studio Neural Male TTS (tr-TR-AhmetNeural / en-GB-RyanNeural / en-US-AndrewNeural) + Disk Cache
-                EdgeNeuralTtsClient.synthesizeMp3(text: text, langCode: lang, voiceKey: self.activeVoiceKey, jsRate: self.activeJsRate) { [weak self] mp3Url in
+                let playOrFallback: (URL?) -> Void = { [weak self] audioUrl in
                     DispatchQueue.main.async {
                         guard let self = self, expectedToken == self.sessionToken else { return }
-                        if let mp3Url = mp3Url, let player = try? AVAudioPlayer(contentsOf: mp3Url) {
+                        if let audioUrl = audioUrl, let player = try? AVAudioPlayer(contentsOf: audioUrl) {
                             self.audioPlayer = player
                             player.delegate = self
+                            player.enableRate = true
+                            player.rate = max(0.75, min(1.25, self.activeJsRate))
                             player.prepareToPlay()
                             if player.play() {
                                 return
                             }
                         }
-                        // 2. Offline Airplane-Mode Fallback: AVSpeechSynthesizer
+                        // Offline fallback: AVSpeechSynthesizer (natural pitch 1.0)
                         let (voice, pitch) = self.pickOfflineFallbackVoice(langCode: lang, voiceKey: self.activeVoiceKey)
                         let speechText = lang.lowercased() == "tr" ? EdgeNeuralTtsClient.normalizeTurkishForSpeech(text) : text
                         let utterance = AVSpeechUtterance(string: speechText)
@@ -569,6 +1114,24 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
                         utterance.pitchMultiplier = pitch
                         utterance.postUtteranceDelay = min(0.6, max(0.0, self.currentPauseMs / 1000.0))
                         self.fallbackSynth.speak(utterance)
+                    }
+                }
+
+                if lang.lowercased() == "tr" {
+                    // 1. Primary Turkish: 100% On-Device Neural Voice (k2-fsa/sherpa-onnx + vits-piper-tr_TR-fahrettin-medium)
+                    SherpaTurkishTtsEngine.synthesizeWav(text: text) { wavUrl in
+                        if let wavUrl = wavUrl {
+                            playOrFallback(wavUrl)
+                        } else {
+                            EdgeNeuralTtsClient.synthesizeMp3(text: text, langCode: lang, voiceKey: self.activeVoiceKey, jsRate: self.activeJsRate) { mp3Url in
+                                playOrFallback(mp3Url)
+                            }
+                        }
+                    }
+                } else {
+                    // 1. Primary Foreign Languages: Edge Neural Male + Disk Cache
+                    EdgeNeuralTtsClient.synthesizeMp3(text: text, langCode: lang, voiceKey: self.activeVoiceKey, jsRate: self.activeJsRate) { mp3Url in
+                        playOrFallback(mp3Url)
                     }
                 }
                 return

@@ -165,7 +165,9 @@ export async function createSarmalServer(dbPath?: string) {
 
     if (lang === 'en' && includeLive) {
       const liveNews = await getLiveNewsPodcasts(forceRefresh);
-      return res.json({ podcasts: [...liveNews, ...curated], liveCount: liveNews.length });
+      const hasLiveBriefing = liveNews.some((p) => p.isBriefing);
+      const filteredCurated = hasLiveBriefing ? curated.filter((p) => !p.isBriefing) : curated;
+      return res.json({ podcasts: [...liveNews, ...filteredCurated], liveCount: liveNews.length });
     }
     return res.json({ podcasts: curated, liveCount: 0 });
   });

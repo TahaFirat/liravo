@@ -168,7 +168,7 @@ export async function analyzeSentenceForReader(
 
   return {
     sentence,
-    translationTr: translationTr || sentence,
+    translationTr: translationTr || 'Çeviri çevrimdışı modda alınamadı.',
     explanationTr,
     phrases,
     words,
@@ -181,7 +181,7 @@ export async function summarizeDocumentTr(doc: UserDocument): Promise<string> {
   const joined = firstTwo.join(' ').slice(0, 600);
   if (!joined) return 'Bu bölümün metni özetlenmeye hazır.';
   const tr = await translateTextSmart(joined, doc.lang, 'tr');
-  return tr || joined;
+  return tr || 'Özet çevrimdışı modda alınamadı.';
 }
 
 /**

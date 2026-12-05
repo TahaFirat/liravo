@@ -408,7 +408,11 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
     setTranslating(true);
     try {
       const tr = await translateTextSmart(clean, lang, 'tr');
-      if (tr) setFormTr(tr);
+      if (tr) {
+        setFormTr(tr);
+      } else {
+        onNotify('Çeviri alınamadı');
+      }
     } catch {
       onNotify('Çeviri alınamadı');
     } finally {

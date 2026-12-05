@@ -21,6 +21,7 @@ import type { LexicalChunk, ThemeTokens, VaultItem } from '../../shared/types.js
 import type { BilingualPodcast, PodcastSegment } from '../../shared/podcasts.js';
 import type { MediaSessionInfo, StitchedStep, VoicePreset } from '../hooks/useNaturalAudio.js';
 import { translateTextSmart } from '../native/liravoNative.js';
+import { isUntranslatedEcho } from '../../shared/translationUtils.js';
 
 export type PodcastPlayMode = 'bilingual' | 'breakdown' | 'immersion';
 export type ReaderTier = 'easy' | 'medium' | 'advanced';
@@ -499,11 +500,13 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
 
     try {
       const translated = await translateTextSmart(clean, podcast.lang, 'tr');
+      const validTr =
+        translated && !isUntranslatedEcho(clean, translated, podcast.lang, 'tr') ? translated : '';
       setLookup((prev) =>
-        prev && prev.word === clean ? { ...prev, translation: translated || clean, loading: false } : prev
+        prev && prev.word === clean ? { ...prev, translation: validTr, loading: false } : prev
       );
     } catch {
-      setLookup((prev) => (prev ? { ...prev, translation: clean, loading: false } : prev));
+      setLookup((prev) => (prev ? { ...prev, translation: '', loading: false } : prev));
     }
   };
 
@@ -855,7 +858,7 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
             <div className="min-w-0">
               <div className="text-[17px] font-bold leading-tight">{lookup.word}</div>
               <div className="text-[14.5px] opacity-90 mt-0.5">
-                {lookup.loading ? '...' : lookup.translation}
+                {lookup.loading ? '...' : lookup.translation || 'Çeviri alınamadı'}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -870,10 +873,11 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
               </button>
               <button
                 type="button"
+                disabled={lookup.loading || !lookup.translation}
                 onClick={() =>
-                  saveWord(lookup.word, lookup.translation || lookup.word, lookup.sentence)
+                  saveWord(lookup.word, lookup.translation, lookup.sentence)
                 }
-                className="px-3 py-1.5 rounded-full text-[13px] font-bold border-0 cursor-pointer"
+                className="px-3 py-1.5 rounded-full text-[13px] font-bold border-0 cursor-pointer disabled:opacity-45"
                 style={{ background: theme.accent, color: theme.accentInk }}
               >
                 Kaydet

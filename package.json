@@ -1,6 +1,6 @@
 {
   "name": "liravo",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Liravo — Sesli Hikâyeler, Konuşma Pratiği ve Kelime Hafızası ile Dil Öğrenimi",
@@ -8,7 +8,7 @@
     "dev": "concurrently \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/bundle_ci_turkish_tts.mjs",
     "start": "NODE_ENV=production tsx server/index.ts",
     "test": "vitest run",
     "test:watch": "vitest"

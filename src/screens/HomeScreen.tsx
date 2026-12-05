@@ -220,18 +220,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <span className="hidden sm:inline">Sesli Metin</span>
           </button>
 
-          {lang === 'en' && (
-            <button
-              type="button"
-              aria-label="Yenile"
-              onClick={onRefreshLiveNews}
-              disabled={loadingLiveNews}
-              className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
-              style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
-            >
-              <RefreshCw size={14} className={loadingLiveNews ? 'animate-spin' : ''} />
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label="Yenile"
+            onClick={onRefreshLiveNews}
+            disabled={loadingLiveNews}
+            className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
+            style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
+          >
+            <RefreshCw size={14} className={loadingLiveNews ? 'animate-spin' : ''} />
+          </button>
         </div>
       </section>
 

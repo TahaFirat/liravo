@@ -184,11 +184,35 @@ def decode_mobileprovision(profile_bytes: bytes) -> Dict[str, Any]:
     return plistlib.loads(proc.stdout)
 
 
+def patch_release_signing_block(
+    pbx_text: str, marker: str, team_id: str, profile_name: str, label: str
+) -> str:
+    idx = pbx_text.find(marker)
+    if idx == -1:
+        raise RuntimeError(f"Could not find {label} Release config marker: {marker}")
+    block_end = pbx_text.find("\n\t\t};", idx)
+    if block_end == -1:
+        raise RuntimeError(f"Malformed Release config block for {label}")
+    block = pbx_text[idx:block_end]
+    block = re.sub(r"CODE_SIGN_IDENTITY\s*=\s*[^;]+;\s*", "", block)
+    block = re.sub(r"DEVELOPMENT_TEAM\s*=\s*[^;]+;\s*", "", block)
+    block = re.sub(r"PROVISIONING_PROFILE_SPECIFIER\s*=\s*[^;]+;\s*", "", block)
+    block = block.replace("CODE_SIGN_STYLE = Automatic;", "CODE_SIGN_STYLE = Manual;")
+    injection = (
+        f'\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";'
+        f"\n\t\t\t\tDEVELOPMENT_TEAM = {team_id};"
+        f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile_name}";'
+    )
+    block = block.replace("CODE_SIGN_STYLE = Manual;", "CODE_SIGN_STYLE = Manual;" + injection, 1)
+    return pbx_text[:idx] + block + pbx_text[block_end:]
+
+
 def main() -> None:
     key_id = os.environ["APP_STORE_CONNECT_KEY_ID"].strip()
     issuer_id = os.environ["APP_STORE_CONNECT_ISSUER_ID"].strip()
     private_key = os.environ["APP_STORE_CONNECT_API_KEY"].strip()
     bundle_id = os.environ.get("APP_BUNDLE_ID", "com.tahafirat.liravo").strip()
+    widget_bundle_id = os.environ.get("WIDGET_BUNDLE_ID", f"{bundle_id}.widgets").strip()
     app_name = os.environ.get("APP_NAME", "Liravo").strip()
     expected_serial = os.environ.get("CERT_SERIAL_HEX", "").strip()
     export_plist_path = Path(
@@ -196,22 +220,36 @@ def main() -> None:
     )
 
     token = make_jwt(key_id, issuer_id, private_key)
-    bundle_res_id = ensure_bundle_id(token, bundle_id, app_name)
     cert_id = find_distribution_cert_id(token, expected_serial)
+
+    # 1. Main App Bundle ID + Provisioning Profile
+    bundle_res_id = ensure_bundle_id(token, bundle_id, app_name)
     profile_bytes = ensure_app_store_profile(
         token, bundle_res_id, cert_id, f"{bundle_id} AppStore CI"
     )
-
     profile_plist = decode_mobileprovision(profile_bytes)
     uuid: str = profile_plist["UUID"]
     name: str = profile_plist["Name"]
     team_id: str = profile_plist["TeamIdentifier"][0]
 
+    # 2. WidgetKit Extension Bundle ID + Provisioning Profile
+    widget_res_id = ensure_bundle_id(token, widget_bundle_id, f"{app_name} Widgets")
+    widget_profile_bytes = ensure_app_store_profile(
+        token, widget_res_id, cert_id, f"{widget_bundle_id} AppStore CI"
+    )
+    widget_plist = decode_mobileprovision(widget_profile_bytes)
+    widget_uuid: str = widget_plist["UUID"]
+    widget_name: str = widget_plist["Name"]
+
     profiles_dir = Path.home() / "Library" / "MobileDevice" / "Provisioning Profiles"
     profiles_dir.mkdir(parents=True, exist_ok=True)
     installed_path = profiles_dir / f"{uuid}.mobileprovision"
     installed_path.write_bytes(profile_bytes)
-    print(f"[ASC] Installed provisioning profile: {installed_path}")
+    print(f"[ASC] Installed main provisioning profile: {installed_path}")
+
+    widget_installed_path = profiles_dir / f"{widget_uuid}.mobileprovision"
+    widget_installed_path.write_bytes(widget_profile_bytes)
+    print(f"[ASC] Installed widget provisioning profile: {widget_installed_path}")
 
     export_options = {
         "method": "app-store-connect",
@@ -222,18 +260,24 @@ def main() -> None:
         "uploadSymbols": True,
         "provisioningProfiles": {
             bundle_id: name,
+            widget_bundle_id: widget_name,
         },
     }
     export_plist_path.parent.mkdir(parents=True, exist_ok=True)
     with export_plist_path.open("wb") as f:
         plistlib.dump(export_options, f)
-    print(f"[ASC] Generated {export_plist_path} (teamID={team_id}, profile={name})")
+    print(
+        f"[ASC] Generated {export_plist_path} "
+        f"(teamID={team_id}, appProfile={name}, widgetProfile={widget_name})"
+    )
 
     gh_env: Optional[str] = os.environ.get("GITHUB_ENV")
     if gh_env:
         with open(gh_env, "a", encoding="utf-8") as env_file:
             env_file.write(f"PROFILE_UUID={uuid}\n")
             env_file.write(f"PROFILE_NAME={name}\n")
+            env_file.write(f"WIDGET_PROFILE_UUID={widget_uuid}\n")
+            env_file.write(f"WIDGET_PROFILE_NAME={widget_name}\n")
             env_file.write(f"TEAM_ID={team_id}\n")
             env_file.write(f"BUNDLE_ID={bundle_id}\n")
 
@@ -241,26 +285,23 @@ def main() -> None:
     if pbxproj_env:
         pbx_path = Path(pbxproj_env)
         pbx_text = pbx_path.read_text(encoding="utf-8")
-        marker = "504EC3181FED79650016851F /* Release */ = {"
-        idx = pbx_text.find(marker)
-        if idx == -1:
-            raise RuntimeError(f"Could not find App target Release config in {pbx_path}")
-        block_end = pbx_text.find("\n\t\t};", idx)
-        block = pbx_text[idx:block_end]
-        block = re.sub(r"CODE_SIGN_IDENTITY\s*=\s*[^;]+;\s*", "", block)
-        block = re.sub(r"DEVELOPMENT_TEAM\s*=\s*[^;]+;\s*", "", block)
-        block = re.sub(r"PROVISIONING_PROFILE_SPECIFIER\s*=\s*[^;]+;\s*", "", block)
-        block = block.replace("CODE_SIGN_STYLE = Automatic;", "CODE_SIGN_STYLE = Manual;")
-        injection = (
-            f'\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";'
-            f'\n\t\t\t\tDEVELOPMENT_TEAM = {team_id};'
-            f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{name}";'
+        pbx_text = patch_release_signing_block(
+            pbx_text,
+            "504EC3181FED79650016851F /* Release */ = {",
+            team_id,
+            name,
+            "App",
         )
-        block = block.replace("CODE_SIGN_STYLE = Manual;", "CODE_SIGN_STYLE = Manual;" + injection, 1)
-        pbx_text = pbx_text[:idx] + block + pbx_text[block_end:]
+        pbx_text = patch_release_signing_block(
+            pbx_text,
+            "C1A2B3C42F2000180016851F /* Release */ = {",
+            team_id,
+            widget_name,
+            "LiravoWidgets",
+        )
         pbx_text = pbx_text.replace("ProvisioningStyle = Automatic;", "ProvisioningStyle = Manual;")
         pbx_path.write_text(pbx_text, encoding="utf-8")
-        print(f"[ASC] Patched App target Release signing in {pbx_path} (SPM-safe manual signing)")
+        print(f"[ASC] Patched App & LiravoWidgets Release signing in {pbx_path} (SPM-safe manual signing)")
 
 
 if __name__ == "__main__":

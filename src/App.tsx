@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { SlidersHorizontal, Volume2, X } from 'lucide-react';
 import type {
   AppBootstrapState,
@@ -121,17 +122,26 @@ export function App() {
     async (targetLang: LangCode, refresh = false) => {
       const localCurated = getPodcastsForLang(targetLang);
       setPodcasts(localCurated);
-      if (targetLang !== 'en') return;
 
       if (isNativeApp()) {
         setLoadingLiveNews(true);
         try {
-          const liveNative = await fetchLiveRssNewsNative(refresh);
+          const liveNative = await fetchLiveRssNewsNative(targetLang, refresh);
           if (liveNative.length > 0) {
-            setPodcasts([...liveNative, ...localCurated]);
+            const hasLiveBriefing = liveNative.some((p) => p.isBriefing);
+            const liveTitles = new Set(
+              liveNative.map((p) => (p.titleTarget || p.title).trim().toLowerCase())
+            );
+            const filteredCurated = localCurated.filter((p) => {
+              if (hasLiveBriefing && p.isBriefing) return false;
+              return !liveTitles.has((p.titleTarget || p.title).trim().toLowerCase());
+            });
+            setPodcasts([...liveNative, ...filteredCurated]);
             if (refresh) {
               showToast(`${liveNative.length} canlı haber güncellendi`);
             }
+          } else if (refresh) {
+            showToast('Canlı haberler şu an alınamadı');
           }
         } catch {
           // stay on rich curated offline catalog
@@ -140,6 +150,8 @@ export function App() {
         }
         return;
       }
+
+      if (targetLang !== 'en') return;
 
       setLoadingLiveNews(true);
       try {
@@ -163,6 +175,11 @@ export function App() {
     [showToast]
   );
 
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const fetchLiveRef = useRef(fetchPodcastsWithLive);
+  fetchLiveRef.current = fetchPodcastsWithLive;
+
   const loadState = useCallback(
     async (targetLang: LangCode, applyUserTheme = false) => {
       const res = await sarmalApi.fetchState(targetLang);
@@ -181,6 +198,50 @@ export function App() {
 
   useEffect(() => {
     loadState(lang, true);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchLiveRef.current(langRef.current, false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let stateHandlePromise: Promise<{ remove: () => Promise<void> }> | null = null;
+    let urlHandlePromise: Promise<{ remove: () => Promise<void> }> | null = null;
+    if (isNativeApp()) {
+      stateHandlePromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          fetchLiveRef.current(langRef.current, false);
+        }
+      });
+      urlHandlePromise = CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+        const target = String(url ?? '').toLowerCase();
+        if (!target.startsWith('liravo://')) return;
+        setSettingsOpen(false);
+        setReaderOpen(false);
+        setSleepView(false);
+        if (target.includes('words')) {
+          audio.stop();
+          setAutoStartQuiz(false);
+          setActiveTab(4);
+        } else if (target.includes('explore')) {
+          audio.stop();
+          setActiveTab(1);
+          fetchLiveRef.current(langRef.current, false);
+        } else if (target.includes('speak')) {
+          audio.stop();
+          setActiveTab(3);
+        } else if (target.includes('story')) {
+          setActiveTab(2);
+        }
+      });
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stateHandlePromise?.then((h) => h.remove()).catch(() => undefined);
+      urlHandlePromise?.then((h) => h.remove()).catch(() => undefined);
+    };
   }, []);
 
   const allPodcasts = useMemo(() => {

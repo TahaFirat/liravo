@@ -1,5 +1,10 @@
 import type { BilingualPodcast, PodcastCategory, PodcastSegment } from '../shared/podcasts.js';
 import { REAL_PHOTOS } from '../shared/podcasts.js';
+import {
+  isUntranslatedEcho,
+  parseGoogleTranslateJson,
+  parseMyMemoryJson,
+} from '../shared/translationUtils.js';
 
 interface NewsDeskConfig {
   id: string;
@@ -172,9 +177,15 @@ export async function translateText(
 ): Promise<string> {
   const clean = text.trim();
   if (!clean) return '';
-  const cacheKey = `${sl}:${tl}:${clean.toLowerCase()}`;
+  if (sl.toLowerCase() === tl.toLowerCase()) return clean;
+
+  const cacheKey = `${sl.toLowerCase()}:${tl.toLowerCase()}:${clean.toLowerCase()}`;
   const cached = wordTranslationCache.get(cacheKey);
   if (cached) return cached;
+
+  const singleWord = !/\s/.test(clean);
+  const isAllCapsAcronym = clean.length >= 2 && clean === clean.toUpperCase() && /[A-Z]/.test(clean);
+  const query = singleWord && !isAllCapsAcronym ? clean.toLowerCase() : clean;
 
   try {
     const url = new URL('https://translate.googleapis.com/translate_a/single');
@@ -182,20 +193,40 @@ export async function translateText(
     url.searchParams.set('sl', sl);
     url.searchParams.set('tl', tl);
     url.searchParams.set('dt', 't');
-    url.searchParams.set('q', clean);
+    if (singleWord) url.searchParams.append('dt', 'bd');
+    url.searchParams.set('q', query);
 
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as Array<Array<[string, string]>>;
-    const translated = data[0].map((part) => part[0]).join('').trim();
-    if (translated) {
-      wordTranslationCache.set(cacheKey, translated);
-      return translated;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5500) });
+    if (res.ok) {
+      const raw = await res.text();
+      const parsed = parseGoogleTranslateJson(raw, clean, sl, tl, singleWord);
+      if (parsed) {
+        wordTranslationCache.set(cacheKey, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // try MyMemory fallback
+  }
+
+  try {
+    const mmUrl = new URL('https://api.mymemory.translated.net/get');
+    mmUrl.searchParams.set('q', query);
+    mmUrl.searchParams.set('langpair', `${sl}|${tl}`);
+    const res = await fetch(mmUrl, { signal: AbortSignal.timeout(5500) });
+    if (res.ok) {
+      const raw = await res.text();
+      const parsed = parseMyMemoryJson(raw, clean, sl, tl);
+      if (parsed) {
+        wordTranslationCache.set(cacheKey, parsed);
+        return parsed;
+      }
     }
   } catch {
     // ignore transient failures
   }
-  return clean;
+
+  return '';
 }
 
 async function translateBatch(lines: string[], sl = 'en', tl = 'tr'): Promise<string[]> {
@@ -458,11 +489,11 @@ export async function buildImportedBilingualPodcast(params: {
   const translatedSentences = translatedAll.slice(1, 1 + sentences.length);
   const translatedPhrases = translatedAll.slice(1 + sentences.length);
 
-  // Retry any sentence that accidentally echoed back untranslated
+    // Retry any sentence that accidentally echoed back untranslated
   const finalSentencesTr = await Promise.all(
     sentences.map(async (sentence, idx) => {
       const candidate = (translatedSentences[idx] || '').trim();
-      if (candidate && candidate.toLowerCase() !== sentence.toLowerCase()) {
+      if (candidate && !isUntranslatedEcho(sentence, candidate, lang, 'tr')) {
         return candidate;
       }
       return translateText(sentence, lang, 'tr');

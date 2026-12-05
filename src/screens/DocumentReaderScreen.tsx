@@ -26,6 +26,7 @@ import {
   type UserDocument,
 } from '../utils/smartPhraseAnalyzer.js';
 import { translateTextSmart } from '../native/liravoNative.js';
+import { isUntranslatedEcho } from '../../shared/translationUtils.js';
 
 interface DocumentReaderScreenProps {
   theme: ThemeTokens;
@@ -83,7 +84,7 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
   const [loadingInsight, setLoadingInsight] = useState(false);
   const [docSummary, setDocSummary] = useState<string>('');
   const [loadingSummary, setLoadingSummary] = useState(false);
-  const [tappedWord, setTappedWord] = useState<{ word: string; tr: string } | null>(null);
+  const [tappedWord, setTappedWord] = useState<{ word: string; tr: string; hasTranslation: boolean } | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -156,36 +157,43 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
   };
 
   const handleTapWordChip = async (word: string) => {
-    onPlayNatural(word, activeDoc?.lang || lang);
-    const tr = await translateTextSmart(word, activeDoc?.lang || lang, 'tr');
-    setTappedWord({ word, tr });
+    const docLang = activeDoc?.lang || lang;
+    onPlayNatural(word, docLang);
+    const rawTr = await translateTextSmart(word, docLang, 'tr');
+    const valid = Boolean(rawTr) && !isUntranslatedEcho(word, rawTr, docLang, 'tr');
+    setTappedWord({ word, tr: valid ? rawTr : 'Çeviri alınamadı', hasTranslation: valid });
   };
 
   const handleSaveBestItem = async (overridePhrase?: string, overrideTr?: string) => {
+    const docLang = activeDoc?.lang || lang;
     const phrase =
       overridePhrase ||
       tappedWord?.word ||
       insight?.phrases[0]?.phrase ||
       insight?.words[0] ||
       '';
-    const meaningTr =
+    const candidateTr =
       overrideTr ||
-      tappedWord?.tr ||
+      (tappedWord?.hasTranslation ? tappedWord.tr : '') ||
       insight?.phrases[0]?.meaningTr ||
-      (phrase ? await translateTextSmart(phrase, activeDoc?.lang || lang, 'tr') : '');
+      (phrase ? await translateTextSmart(phrase, docLang, 'tr') : '');
 
     if (!phrase) {
       onNotify('Kaydetmek için bir cümle seç');
       return;
     }
+    if (!candidateTr || candidateTr === 'Çeviri alınamadı' || isUntranslatedEcho(phrase, candidateTr, docLang, 'tr')) {
+      onNotify('Çeviri alınamadı');
+      return;
+    }
 
     await onSavePhrase({
       id: `docword-${Date.now()}`,
-      lang: activeDoc?.lang || lang,
+      lang: docLang,
       cefrLevel: 'B1',
       chunkText: phrase,
       ipa: '',
-      translationTr: meaningTr || phrase,
+      translationTr: candidateTr,
       patternNoteTr: activeDoc?.title || 'Okuyucu',
       sceneId: activeDoc?.id || 'reader',
       sceneTitle: activeDoc?.title || 'Okuyucu',
@@ -624,14 +632,16 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                           <span>
                             <strong>{tappedWord.word}</strong> → {tappedWord.tr}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => handleSaveBestItem(tappedWord.word, tappedWord.tr)}
-                            className="text-[12px] font-bold bg-transparent border-0 cursor-pointer"
-                            style={{ color: aiPurple }}
-                          >
-                            + Kaydet
-                          </button>
+                          {tappedWord.hasTranslation && (
+                            <button
+                              type="button"
+                              onClick={() => handleSaveBestItem(tappedWord.word, tappedWord.tr)}
+                              className="text-[12px] font-bold bg-transparent border-0 cursor-pointer"
+                              style={{ color: aiPurple }}
+                            >
+                              + Kaydet
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>

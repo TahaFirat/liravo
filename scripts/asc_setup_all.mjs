@@ -96,15 +96,15 @@ const INFO_LOCALIZATIONS = {
   },
 };
 
-const TARGET_VERSION = '1.1.0';
+const TARGET_VERSION = '1.2.0';
 
 const VERSION_LOCALIZATIONS = {
   tr: {
     whatsNew: [
-      '• Yeni PDF & Makale AI Okuyucu: Cihazından kendi PDF veya metin dosyanı ekle, herhangi bir cümleye dokunarak anlık çeviri, "Ne Anlatıyor?" bağlam açıklaması, otomatik deyim algılama ve bölüm özeti al.',
-      '• Doğal Erkek Stüdyo Sesleri: Türkçe ve İngilizce için gelişmiş doğal erkek ses motoru eklendi.',
-      '• Zengin Keşfet Kataloğu: Teknoloji, Dünya, Bilim, Ekonomi, Kültür ve Spor kategorileri güncel içeriklerle dolduruldu.',
-      '• Native iOS Arayüz İyileştirmeleri: Sabit üst bar, kusursuz çentik/güvenli alan hizalaması, Konuş ve Kelimelerim ekran düzeni iyileştirmeleri.',
+      '• Cihaz İçi Doğal Türkçe Ses Motoru: Artık Türkçe anlatımlar tamamen cihaz içinde, doğal ve akıcı nöral erkek sesiyle çevrimdışı olarak seslendiriliyor.',
+      '• Yeni Kilit Ekranı ve Ana Ekran Widget’ları: "Günün Kalıbı" (kilit ekranı saat üstü, dairesel ve kart) ile BBC’den anlık çevirili "Canlı Haber Manşeti" widget’ları eklendi.',
+      '• Taze Çok Kaynaklı Canlı Haber Akışı: The Guardian ve BBC’nin 7 haber masası, canlı günlük sesli bülten ve tüm dillerde anlık yenileme.',
+      '• Gelişmiş Kelime Sözlüğü & Çeviri: Dokunulan kelimeler için çok anlamlı Türkçe sözlük ve güvenilir çeviri altyapısı.',
     ].join('\n'),
     description: [
       'Liravo, İngilizce, İspanyolca, Almanca ve Japonca dillerini günde yalnızca 15 dakikalık sakin, reklamsız ve odaklı bir akışla doğal biçimde öğrenmeni sağlar.',
@@ -124,10 +124,10 @@ const VERSION_LOCALIZATIONS = {
   },
   'en-US': {
     whatsNew: [
-      '• New AI PDF & Article Reader: Upload your own PDF or TXT files on-device or paste any article. Tap any sentence for instant translation, contextual explanation, auto-detected idioms, and chapter summaries.',
-      '• Natural Studio Male Voices: Upgraded Turkish & English natural studio narration engine.',
-      '• Expanded Explore Catalog: Populated Technology, World, Science, Business, Culture, and Sport with rich bilingual articles plus live feeds.',
-      '• Native iOS Shell & Layout Polish: Locked native header under Dynamic Island, refined Speaking composer & Vocabulary Undo spacing.',
+      '• On-Device Natural Turkish Neural Voice: Offline neural Turkish narration built directly into the app for clear, lifelike audio without robotic voices.',
+      '• New Lock Screen & Home Screen Widgets: Add "Daily Phrase" (Inline, Circular, Rectangular, Small, Medium) and live bilingual "Live News Headline" widgets with one-tap deep links.',
+      '• Fresh Multi-Desk Live News Feed: Live BBC & The Guardian feeds across 7 categories with an automatic Daily Audio Briefing and foreground auto-refresh.',
+      '• Upgraded Word Dictionary & Translations: Multi-sense Turkish lookups with reliable native networking across stories, news, and PDF reader.',
     ].join('\n'),
     description: [
       'Liravo helps you acquire English, Spanish, German, and Japanese naturally in just 15 calm, ad-free minutes a day.',
@@ -153,8 +153,8 @@ const REVIEWER_NOTES = [
   'Quick Verification Guide (works even in Airplane Mode):',
   '1. Home (Ana Sayfa): Tap the Spotlight Hero card ("Başla" / "Devam Et") to launch the bilingual audio story player, tap "PDF Oku" to open the on-device PDF & Article AI Reader, or tap the Daily Goal card to adjust target minutes (10-30 min) and CEFR level (A1-B2).',
   '2. AI PDF & Article Reader ("PDF Oku"): Opens bundled public-domain "The Great Gatsby.pdf" (plus Meditations & Sherlock Holmes). Tap any sentence to see instant translation, contextual explanation ("Ne Anlatıyor?"), auto-detected idioms, chapter summary ("Bölümü Özetle"), and one-tap "Kelime Kaydet". Tap the "+" icon to upload any local .pdf/.txt file (parsed 100% on-device) or paste any article.',
-  '3. Bilingual Audio Player (Dinle): Tap "Dinle" to hear natural studio narration (with offline native iOS AVSpeechSynthesizer fallback and background audio support), switch modes (Çevirili / Parça Parça / Sadece Dil), tap any word for instant translation + save, toggle sentence repeat, and take the 3-question end-of-story quiz.',
-  '4. Explore (Keşfet): Browse curated bilingual articles across Technology, World, Science, Business, Culture, Sport, and World Stories (every category is populated offline and refreshes with live public BBC feeds when online).',
+  '3. Bilingual Audio Player (Dinle): Tap "Dinle" to hear natural narration powered by on-device Turkish neural TTS + studio English voices (with offline native iOS fallback and background audio support), switch modes (Çevirili / Parça Parça / Sadece Dil), tap any word for instant multi-sense Turkish translation + save, toggle sentence repeat, and take the 3-question end-of-story quiz.',
+  '4. Explore (Keşfet) & Widgets: Browse curated bilingual articles plus live BBC & The Guardian feeds across Technology, World, Science, Business, Culture, Sport, and World Stories. You can also add the "Günün Kalıbı" and "Canlı Haber Manşeti" widgets to the Lock Screen or Home Screen and tap them to deep-link directly into Liravo.',
   '5. Guided Speaking Practice (Konuş) & Vocabulary (Kelimelerim): Practice 5 real-life speaking missions, swipe any word left/right to delete with Undo, and run flashcards or 4-option micro-quizzes.',
   '',
   'Originality & Privacy: Liravo is custom-built from scratch with original bundled public-domain stories, on-device PDF parsing, spaced-repetition scheduling, zero tracking, and zero third-party ad SDKs.',
