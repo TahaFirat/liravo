@@ -61,7 +61,7 @@ export async function createSarmalServer(dbPath?: string) {
     try {
       const text = String(req.query.text || '').trim();
       const lang = String(req.query.lang || 'en');
-      const preset = String(req.query.voice || 'george') as VoicePreset;
+      const preset = String(req.query.voice || 'voice_1') as VoicePreset;
       const rate = req.query.rate ? String(req.query.rate) : '-4%';
 
       if (!text) {
@@ -87,7 +87,7 @@ export async function createSarmalServer(dbPath?: string) {
   // Gapless stitched bilingual segment endpoint (English HD + silence + Natural Seslen Turkish in ONE MP3!)
   app.post('/api/tts/segment', async (req, res) => {
     try {
-      const { steps, voice = 'george', rate = 0.98, priority = 'high' } = req.body as {
+      const { steps, voice = 'voice_1', rate = 0.98, priority = 'high' } = req.body as {
         steps: StitchedStepInput[];
         voice?: VoicePreset;
         rate?: number | string;
@@ -114,7 +114,7 @@ export async function createSarmalServer(dbPath?: string) {
 
   // Non-blocking low-priority background pre-warmer (NEVER blocks live playback!)
   app.post('/api/tts/warm', (req, res) => {
-    const { segments = [], voice = 'george', rate = 0.98 } = req.body as {
+    const { segments = [], voice = 'voice_1', rate = 0.98 } = req.body as {
       segments?: StitchedStepInput[][];
       voice?: VoicePreset;
       rate?: number | string;

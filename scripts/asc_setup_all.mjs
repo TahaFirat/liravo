@@ -96,15 +96,15 @@ const INFO_LOCALIZATIONS = {
   },
 };
 
-const TARGET_VERSION = '1.2.0';
+const TARGET_VERSION = '1.3.0';
 
 const VERSION_LOCALIZATIONS = {
   tr: {
     whatsNew: [
-      '• Cihaz İçi Doğal Türkçe Ses Motoru: Artık Türkçe anlatımlar tamamen cihaz içinde, doğal ve akıcı nöral erkek sesiyle çevrimdışı olarak seslendiriliyor.',
-      '• Yeni Kilit Ekranı ve Ana Ekran Widget’ları: "Günün Kalıbı" (kilit ekranı saat üstü, dairesel ve kart) ile BBC’den anlık çevirili "Canlı Haber Manşeti" widget’ları eklendi.',
-      '• Taze Çok Kaynaklı Canlı Haber Akışı: The Guardian ve BBC’nin 7 haber masası, canlı günlük sesli bülten ve tüm dillerde anlık yenileme.',
-      '• Gelişmiş Kelime Sözlüğü & Çeviri: Dokunulan kelimeler için çok anlamlı Türkçe sözlük ve güvenilir çeviri altyapısı.',
+      '• 4 Farklı Doğal Türkçe Ses (2 Erkek + 2 Kadın): Yeni nesil cihaz içi 24 kHz nöral ses motoru ile çok daha akıcı, doğal ve birbirinden tamamen farklı 4 ses seçeneği eklendi.',
+      '• Yenilenen AI Konuşma Koçu & Native iOS Transkript: Gerçek zamanlı ses tanıma, canlı ses dalgası, kelime bazlı netlik analizi, sıfır tekrarlı 6 çok turlu senaryo ve her mesajda anlık TR çeviri.',
+      '• iOS Ekran ve Çentik (Dynamic Island) Düzeni: Üst durum çubuğu çakışması ve klavye açıldığında ekran kayması tamamen giderildi.',
+      '• Kilit Ekranı Widget’ları ve Canlı Haberler: Güncel BBC/Guardian haber akışı ve hızlı kelime sözlüğü iyileştirildi.',
     ].join('\n'),
     description: [
       'Liravo, İngilizce, İspanyolca, Almanca ve Japonca dillerini günde yalnızca 15 dakikalık sakin, reklamsız ve odaklı bir akışla doğal biçimde öğrenmeni sağlar.',
@@ -124,10 +124,10 @@ const VERSION_LOCALIZATIONS = {
   },
   'en-US': {
     whatsNew: [
-      '• On-Device Natural Turkish Neural Voice: Offline neural Turkish narration built directly into the app for clear, lifelike audio without robotic voices.',
-      '• New Lock Screen & Home Screen Widgets: Add "Daily Phrase" (Inline, Circular, Rectangular, Small, Medium) and live bilingual "Live News Headline" widgets with one-tap deep links.',
-      '• Fresh Multi-Desk Live News Feed: Live BBC & The Guardian feeds across 7 categories with an automatic Daily Audio Briefing and foreground auto-refresh.',
-      '• Upgraded Word Dictionary & Translations: Multi-sense Turkish lookups with reliable native networking across stories, news, and PDF reader.',
+      '• 4 Distinct Natural Turkish Voices (2 Male + 2 Female): Upgraded to an on-device 24 kHz multilingual neural voice engine for smooth, lifelike narration across 4 distinct voice styles.',
+      '• Rebuilt AI Speaking Coach & Native iOS Live Transcript: Real-time Apple Speech recognition with live RMS waveform, word-level acoustic clarity feedback, 6 progressive multi-turn scenarios, and instant Turkish translations.',
+      '• Rock-Solid iOS Safe-Area & Keyboard Layout: Fixed Dynamic Island/status-bar overlap and eliminated viewport shift when typing.',
+      '• Live Multi-Desk News & Widgets: Refined editorial Lock Screen widgets, Guardian/BBC news feeds, and multi-sense dictionary lookups.',
     ].join('\n'),
     description: [
       'Liravo helps you acquire English, Spanish, German, and Japanese naturally in just 15 calm, ad-free minutes a day.',

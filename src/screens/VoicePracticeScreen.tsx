@@ -1,190 +1,273 @@
-import React, { useEffect, useState } from 'react';
-import { HelpCircle, Mic, MicOff, Send } from 'lucide-react';
-import type { LangCode, StoryEpisode, ThemeTokens } from '../../shared/types.js';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookmarkPlus,
+  CheckCircle2,
+  HelpCircle,
+  Languages,
+  Mic,
+  MicOff,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Volume2,
+  X,
+} from 'lucide-react';
+import type { CefrLevel, LangCode, LexicalChunk, ThemeTokens } from '../../shared/types.js';
 import type { BilingualPodcast } from '../../shared/podcasts.js';
+import {
+  buildMissionStarter,
+  COACH_MISSIONS,
+  evaluateCoachTurn,
+  getMissionConfig,
+  type MissionKey,
+  type WordConfidenceChip,
+} from '../../shared/conversationCoach.js';
+import type { SpeechFinalResult } from '../native/liravoNative.js';
+import type { StartListeningOptions } from '../hooks/useSpeech.js';
 
 interface ChatTurn {
   id: string;
   role: 'partner' | 'user';
   text: string;
-  gentleTip?: string;
+  textTr?: string;
+  feedbackTr?: string;
+  naturalUpgrade?: string;
+  qualityBadge?: 'Harika' | 'Doğal' | 'Kısa' | 'İpucu';
   pronScore?: number;
+  wpm?: number;
+  wordChips?: WordConfidenceChip[];
+  inputMode?: 'voice' | 'text';
 }
-
-type MissionKey = 'news' | 'cafe' | 'travel' | 'work' | 'airport';
 
 interface VoicePracticeScreenProps {
   theme: ThemeTokens;
   lang: LangCode;
+  cefrLevel: CefrLevel;
   activeArticle: BilingualPodcast;
-  episodes: StoryEpisode[];
   isListening: boolean;
   transcript: string;
-  onStartListening: (onFinal?: (text: string) => void) => boolean;
+  audioLevel: number;
+  onStartListening: (options?: StartListeningOptions) => boolean;
   onStopListening: () => void;
-  onPlayNatural: (text: string) => void;
-  onSubmitTurn: (params: {
-    learnerText: string;
-    targetChunk: string;
-    characterName: string;
-    usedWhisper: boolean;
-  }) => Promise<{ reply: string; gentleTip?: string; pronScore?: number }>;
+  onCancelListening: () => void;
+  onPlayNatural: (text: string, rate?: number) => void;
+  onSavePhrase: (chunk: LexicalChunk) => void;
+  onLogSpeakingMinute: () => void;
   onNotify: (msg: string) => void;
 }
-
-const MISSIONS: Array<{
-  id: MissionKey;
-  label: string;
-  starter: string;
-  targetChunk: string;
-  hints: string[];
-}> = [
-  {
-    id: 'news',
-    label: 'Haber',
-    starter: 'Did you see today’s top story? What do you think about it?',
-    targetChunk: 'in my opinion',
-    hints: [
-      'In my opinion, this is a really important development.',
-      'Honestly, I was surprised to read about that today.',
-    ],
-  },
-  {
-    id: 'cafe',
-    label: 'Kafe',
-    starter: 'Good morning! What can I get started for you today?',
-    targetChunk: 'could I grab',
-    hints: [
-      'Hi, could I grab an iced oat latte to go, please?',
-      'Could I also add a warm croissant on the side?',
-    ],
-  },
-  {
-    id: 'travel',
-    label: 'Seyahat',
-    starter: 'Welcome! Are you visiting the city for business or vacation?',
-    targetChunk: 'which way to',
-    hints: [
-      'I’m here for a few days. Could you tell me which way to the train station?',
-      'Is there a good local restaurant within walking distance?',
-    ],
-  },
-  {
-    id: 'work',
-    label: 'İş',
-    starter: 'Thanks for joining today. Could you tell me a bit about your recent project?',
-    targetChunk: 'worked on',
-    hints: [
-      'Recently, I worked on improving our product speed and user experience.',
-      'My main focus was collaborating with the design team to ship on time.',
-    ],
-  },
-  {
-    id: 'airport',
-    label: 'Havalimanı',
-    starter: 'Hello! May I see your passport and boarding pass, please?',
-    targetChunk: 'window seat',
-    hints: [
-      'Here you go. Is there any chance I could get a window seat?',
-      'Which gate does my flight depart from?',
-    ],
-  },
-];
 
 export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
   theme,
   lang,
+  cefrLevel,
   activeArticle,
-  episodes,
   isListening,
   transcript,
+  audioLevel,
   onStartListening,
   onStopListening,
+  onCancelListening,
   onPlayNatural,
-  onSubmitTurn,
+  onSavePhrase,
+  onLogSpeakingMinute,
   onNotify,
 }) => {
   const [topicMode, setTopicMode] = useState<MissionKey>('news');
-  const mission = MISSIONS.find((m) => m.id === topicMode) ?? MISSIONS[0];
-  const scenario =
-    topicMode === 'cafe' ? episodes[0] : topicMode === 'travel' ? episodes[1] ?? episodes[0] : episodes[2] ?? episodes[0];
-
   const [messages, setMessages] = useState<ChatTurn[]>([]);
+  const [usedReplyIds, setUsedReplyIds] = useState<string[]>([]);
+  const [stageIndex, setStageIndex] = useState(0);
+  const [stageGoalTr, setStageGoalTr] = useState('');
+  const [currentHints, setCurrentHints] = useState<string[]>([]);
+  const [missionCompleted, setMissionCompleted] = useState(false);
+
   const [input, setInput] = useState('');
   const [hintOpen, setHintOpen] = useState(false);
-  const [usedHint, setUsedHint] = useState(false);
   const [sending, setSending] = useState(false);
+  const [autoSendVoice, setAutoSendVoice] = useState(true);
+  const [openTrIds, setOpenTrIds] = useState<Record<string, boolean>>({});
+  const [resetNonce, setResetNonce] = useState(0);
 
-  const starterText =
-    topicMode === 'news' && activeArticle.titleTarget
-      ? `Did you see the headline: "${activeArticle.titleTarget}"? What do you think about it?`
-      : topicMode === 'cafe' || topicMode === 'travel'
-      ? scenario?.roleplayStarter || mission.starter
-      : mission.starter;
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const usedReplyIdsRef = useRef<string[]>([]);
+  usedReplyIdsRef.current = usedReplyIds;
+  const stageIndexRef = useRef<number>(0);
+  stageIndexRef.current = stageIndex;
 
-  const targetChunk =
-    topicMode === 'news'
-      ? activeArticle.segments[0]?.keyPhrase ?? mission.targetChunk
-      : mission.targetChunk;
+  const missionCfg = getMissionConfig(topicMode);
 
-  const hints =
-    topicMode === 'cafe' || topicMode === 'travel'
-      ? scenario?.whisperHints?.length
-        ? scenario.whisperHints
-        : mission.hints
-      : mission.hints;
+  // Only anchor "news" mission to an actual news article (NEVER Aesop's "watched the sheep"!)
+  const newsHeadline = useMemo(() => {
+    const isNewsCategory =
+      activeArticle.isLiveNews ||
+      (activeArticle.category !== 'stories' &&
+        activeArticle.category !== 'classics' &&
+        activeArticle.category !== 'sleep');
+    if (isNewsCategory) {
+      return activeArticle.titleTarget || activeArticle.title;
+    }
+    return undefined;
+  }, [activeArticle]);
 
+  // Reset conversation cleanly on mission, language, or manual restart
   useEffect(() => {
-    setMessages([{ id: `init-${topicMode}-${activeArticle.id}`, role: 'partner', text: starterText }]);
+    onCancelListening();
+    const starter = buildMissionStarter(topicMode, lang, topicMode === 'news' ? newsHeadline : undefined);
+    setMessages([
+      {
+        id: `init-${topicMode}-${lang}-${resetNonce}`,
+        role: 'partner',
+        text: starter.text,
+        textTr: starter.textTr,
+      },
+    ]);
+    setUsedReplyIds([]);
+    setStageIndex(0);
+    setStageGoalTr(starter.goalTr);
+    setCurrentHints(starter.hints);
+    setMissionCompleted(false);
     setHintOpen(false);
+    setOpenTrIds({});
     setInput('');
-  }, [topicMode, activeArticle.id, lang]);
+  }, [topicMode, lang, newsHeadline, resetNonce]);
 
-  const sendMessage = async (raw: string) => {
+  // Smooth auto-scroll whenever messages or live transcript grow
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages.length, isListening, transcript, hintOpen]);
+
+  const contextualStrings = useMemo(() => {
+    const base = missionCfg.contextualStrings[lang] ?? missionCfg.contextualStrings.en;
+    const hintWords = currentHints
+      .join(' ')
+      .split(/\s+/)
+      .map((w) => w.replace(/[^a-zA-Z0-9'äöüßáéíóúñü]/g, ''))
+      .filter((w) => w.length >= 4);
+    const headlineWords = newsHeadline
+      ? newsHeadline
+          .split(/\s+/)
+          .map((w) => w.replace(/[^a-zA-Z0-9']/g, ''))
+          .filter((w) => w.length >= 4)
+      : [];
+    return Array.from(new Set([...base, ...headlineWords, ...hintWords])).slice(0, 35);
+  }, [missionCfg, lang, currentHints, newsHeadline]);
+
+  const submitLearnerTurn = (
+    raw: string,
+    mode: 'voice' | 'text',
+    telemetry?: SpeechFinalResult
+  ) => {
     const clean = raw.trim();
     if (!clean || sending) return;
     setSending(true);
     setInput('');
     setHintOpen(false);
 
-    const userMsgId = `u-${Date.now()}`;
-    setMessages((prev) => [...prev, { id: userMsgId, role: 'user', text: clean }]);
+    const res = evaluateCoachTurn({
+      learnerText: clean,
+      lang,
+      mission: topicMode,
+      cefrLevel,
+      articleTitle: topicMode === 'news' ? newsHeadline : undefined,
+      articleCategory: activeArticle.category,
+      turnIndex: stageIndexRef.current,
+      usedReplyIds: usedReplyIdsRef.current,
+      inputMode: mode,
+      speechTelemetry: telemetry,
+    });
 
-    try {
-      const res = await onSubmitTurn({
-        learnerText: clean,
-        targetChunk,
-        characterName: scenario?.characterName || 'George',
-        usedWhisper: usedHint,
-      });
-      setUsedHint(false);
-      setMessages((prev) => [
-        ...prev.map((m) => (m.id === userMsgId && res.pronScore ? { ...m, pronScore: res.pronScore } : m)),
-        { id: `a-${Date.now()}`, role: 'partner', text: res.reply, gentleTip: res.gentleTip },
-      ]);
-      onPlayNatural(res.reply);
-    } finally {
-      setSending(false);
+    const userMsg: ChatTurn = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: clean,
+      qualityBadge: res.qualityBadge,
+      pronScore: res.pronScore,
+      wpm: res.wpm,
+      wordChips: res.wordChips,
+      inputMode: mode,
+    };
+
+    const aiMsg: ChatTurn = {
+      id: `a-${Date.now() + 1}`,
+      role: 'partner',
+      text: res.reply,
+      textTr: res.replyTr,
+      feedbackTr: res.feedbackTr,
+      naturalUpgrade: res.naturalUpgrade,
+    };
+
+    setMessages((prev) => [...prev, userMsg, aiMsg]);
+    setUsedReplyIds((prev) => [...prev, res.replyId]);
+    setStageIndex(res.stageIndex);
+    setStageGoalTr(res.stageGoalTr);
+    setCurrentHints(res.nextHints);
+    if (res.missionCompleted) {
+      setMissionCompleted(true);
     }
+
+    onLogSpeakingMinute();
+    onPlayNatural(res.reply, 0.96);
+    setSending(false);
   };
 
-  const toggleMic = () => {
+  const handleToggleMic = () => {
     if (isListening) {
       onStopListening();
-      if (transcript.trim()) sendMessage(transcript);
       return;
     }
-    const ok = onStartListening((finalText) => sendMessage(finalText));
-    if (!ok) {
-      onNotify('Yazarak veya ipucuyla devam edebilirsin');
+    const started = onStartListening({
+      contextualStrings,
+      autoStopSilenceMs: 1900,
+      onFinal: (result) => {
+        if (!result.transcript.trim()) return;
+        if (autoSendVoice) {
+          submitLearnerTurn(result.transcript, 'voice', result);
+        } else {
+          setInput(result.transcript);
+        }
+      },
+      onError: (msg) => {
+        onNotify(msg);
+      },
+    });
+    if (!started) {
+      onNotify('Mikrofon açılamadı — yazarak devam edebilirsin');
     }
   };
 
+  const toggleTr = (id: string) => {
+    setOpenTrIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleSaveUpgrade = (phrase: string) => {
+    onSavePhrase({
+      id: `coach-${Date.now()}`,
+      lang,
+      chunkText: phrase,
+      ipa: '',
+      translationTr: 'Doğal konuşma kalıbı',
+      cefrLevel,
+      sceneId: `speak-${missionCfg.id}`,
+      sceneTitle: `${missionCfg.labelTr} Pratiği`,
+      sceneImage: activeArticle.coverImage,
+      exampleSentence: phrase,
+      patternNoteTr: `${missionCfg.labelTr} konuşma pratiğinden kaydedildi.`,
+      frequencyRank: 150,
+    });
+  };
+
+  const voiceTurns = messages.filter((m) => m.role === 'user' && typeof m.pronScore === 'number');
+  const avgVoiceClarity =
+    voiceTurns.length > 0
+      ? Math.round(voiceTurns.reduce((acc, m) => acc + (m.pronScore ?? 0), 0) / voiceTurns.length)
+      : null;
+
+  const progressPct = Math.min(100, Math.round((stageIndex / Math.max(1, missionCfg.totalStages)) * 100));
+
   return (
-    <div className="flex flex-col gap-2.5 h-full min-h-0">
-      {/* Full-Width Scrollable Mission Selector Ribbon */}
+    <div className="flex flex-col gap-2 h-full min-h-0">
+      {/* Mission Selector Ribbon (6 Real Scenarios) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 py-0.5">
-        {MISSIONS.map((m) => {
+        {COACH_MISSIONS.map((m) => {
           const active = topicMode === m.id;
           return (
             <button
@@ -198,90 +281,322 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
                 border: active ? '1px solid transparent' : `1px solid ${theme.border}`,
               }}
             >
-              {m.label}
+              {m.labelTr}
             </button>
           );
         })}
       </div>
 
-      {/* Full-Height Sculpted Chat Thread */}
+      {/* Compact Mission Progress & Current Goal Strip */}
       <div
-        className="flex-1 min-h-0 p-3.5 sm:p-4 rounded-[24px] space-y-2.5 overflow-y-auto no-scrollbar card-elevated"
+        className="shrink-0 px-3.5 py-2 rounded-2xl flex items-center justify-between gap-2.5"
+        style={{ background: theme.card, border: `1px solid ${theme.border}` }}
+      >
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center gap-2 text-[11.5px] font-bold">
+            <span style={{ color: theme.accent }}>{missionCfg.roleTitleTr}</span>
+            <span className="opacity-30">·</span>
+            <span className="truncate" style={{ color: theme.mute }}>
+              {missionCompleted ? 'Görev tamamlandı!' : stageGoalTr}
+            </span>
+          </div>
+          <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: theme.surface }}>
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${Math.max(12, progressPct)}%`, background: theme.accent }}
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setAutoSendVoice((v) => !v)}
+          className="px-2.5 py-1 rounded-full text-[11px] font-bold border-0 cursor-pointer shrink-0 transition"
+          style={{
+            background: autoSendVoice ? theme.accentSoft : theme.surface,
+            color: autoSendVoice ? theme.accent : theme.mute,
+          }}
+          title="Mikrofon bitince otomatik gönder veya önce metin kutusunda kontrol et"
+        >
+          {autoSendVoice ? 'Oto Gönder' : 'Önce Kontrol'}
+        </button>
+
+        <button
+          type="button"
+          aria-label="Sohbeti yenile"
+          onClick={() => setResetNonce((n) => n + 1)}
+          className="w-7 h-7 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0"
+          style={{ background: theme.surface, color: theme.mute }}
+        >
+          <RotateCcw size={13} />
+        </button>
+      </div>
+
+      {/* Sculpted Chat Thread */}
+      <div
+        className="flex-1 min-h-0 p-3.5 sm:p-4 rounded-[24px] space-y-3 overflow-y-auto no-scrollbar card-elevated"
         style={{ background: theme.card, border: `1px solid ${theme.border}` }}
       >
         {messages.map((m) => {
           const isUser = m.role === 'user';
+          const showTr = Boolean(openTrIds[m.id]);
+
           return (
-            <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} gap-1`}>
-              <div className="flex items-end gap-1.5 max-w-[90%]">
-                {isUser && typeof m.pronScore === 'number' && (
-                  <span
-                    className="f-mono text-[11px] px-1.5 py-0.5 rounded-md shrink-0"
-                    style={{
-                      background: m.pronScore >= 80 ? 'rgba(16,185,129,0.16)' : theme.surface,
-                      color: m.pronScore >= 80 ? '#10B981' : theme.mute,
-                    }}
-                  >
-                    %{m.pronScore}
-                  </span>
+            <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} gap-1.5`}>
+              <div className={`flex items-end gap-1.5 max-w-[92%] ${isUser ? 'flex-row' : 'flex-row'}`}>
+                {/* Honest Score / Quality Badge on User Turns */}
+                {isUser && (
+                  <div className="flex flex-col items-end gap-0.5 shrink-0 pb-1">
+                    {typeof m.pronScore === 'number' ? (
+                      <span
+                        className="f-mono text-[11px] px-1.5 py-0.5 rounded-md"
+                        style={{
+                          background:
+                            m.pronScore >= 85
+                              ? 'rgba(16,185,129,0.16)'
+                              : m.pronScore >= 70
+                              ? 'rgba(245,158,11,0.16)'
+                              : 'rgba(239,68,68,0.14)',
+                          color:
+                            m.pronScore >= 85 ? '#10B981' : m.pronScore >= 70 ? '#D97706' : '#EF4444',
+                        }}
+                      >
+                        %{m.pronScore}
+                      </span>
+                    ) : m.qualityBadge ? (
+                      <span
+                        className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md"
+                        style={{
+                          background:
+                            m.qualityBadge === 'Harika' || m.qualityBadge === 'Doğal'
+                              ? 'rgba(16,185,129,0.14)'
+                              : theme.surface,
+                          color:
+                            m.qualityBadge === 'Harika' || m.qualityBadge === 'Doğal'
+                              ? '#10B981'
+                              : theme.mute,
+                        }}
+                      >
+                        {m.qualityBadge}
+                      </span>
+                    ) : null}
+                    {typeof m.wpm === 'number' && m.wpm > 0 && (
+                      <span className="f-mono text-[9.5px]" style={{ color: theme.mute }}>
+                        {m.wpm} wpm
+                      </span>
+                    )}
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => !isUser && onPlayNatural(m.text)}
-                  className={`px-4 py-2.5 rounded-2xl text-left text-[15.5px] font-medium leading-snug border-0 ${
-                    isUser ? 'rounded-br-md' : 'rounded-bl-md cursor-pointer'
+
+                <div
+                  className={`px-3.5 py-2.5 rounded-2xl text-left text-[15.5px] font-medium leading-snug ${
+                    isUser ? 'rounded-br-md' : 'rounded-bl-md'
                   }`}
                   style={{
                     background: isUser ? theme.ink : theme.surface,
                     color: isUser ? theme.bg : theme.ink,
                   }}
                 >
-                  {m.text}
-                </button>
+                  {/* Per-word acoustic confidence chips for spoken user turns */}
+                  {isUser && m.wordChips && m.wordChips.length > 0 ? (
+                    <div className="flex flex-wrap gap-x-1 gap-y-0.5">
+                      {m.wordChips.map((w, idx) => {
+                        const isWeak = w.confidencePct < 75;
+                        return (
+                          <button
+                            key={`${w.text}-${idx}`}
+                            type="button"
+                            onClick={() => onPlayNatural(w.text, 0.85)}
+                            className="bg-transparent border-0 p-0 text-left cursor-pointer"
+                            style={{
+                              color: 'inherit',
+                              textDecoration: isWeak ? 'underline wavy #F59E0B' : 'none',
+                              textUnderlineOffset: '3px',
+                            }}
+                            title={`Netlik: %${w.confidencePct} — Dinlemek için dokun`}
+                          >
+                            {w.text}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span>{m.text}</span>
+                  )}
+
+                  {/* AI Bubble Inline Controls: Listen + TR Translation Toggle */}
+                  {!isUser && (
+                    <div className="flex items-center gap-2 mt-2 pt-1.5" style={{ borderTop: `1px solid ${theme.border}` }}>
+                      <button
+                        type="button"
+                        onClick={() => onPlayNatural(m.text, 0.96)}
+                        className="inline-flex items-center gap-1 text-[11.5px] font-bold bg-transparent border-0 p-0 cursor-pointer"
+                        style={{ color: theme.accent }}
+                      >
+                        <Volume2 size={13} />
+                        Dinle
+                      </button>
+                      {m.textTr && (
+                        <button
+                          type="button"
+                          onClick={() => toggleTr(m.id)}
+                          className="inline-flex items-center gap-1 text-[11.5px] font-bold bg-transparent border-0 p-0 cursor-pointer"
+                          style={{ color: showTr ? theme.accent : theme.mute }}
+                        >
+                          <Languages size={13} />
+                          {showTr ? 'Gizle' : 'TR'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {!isUser && showTr && m.textTr && (
+                    <div
+                      className="mt-1.5 text-[13px] font-medium leading-snug opacity-85"
+                      style={{ color: theme.mute }}
+                    >
+                      {m.textTr}
+                    </div>
+                  )}
+                </div>
               </div>
-              {m.gentleTip && (
+
+              {/* Concise Turkish Coaching Feedback (ONLY when genuinely helpful) */}
+              {!isUser && m.feedbackTr && (
                 <div
-                  className="max-w-[90%] px-3.5 py-2 rounded-xl text-[13.5px] font-medium leading-relaxed"
+                  className="max-w-[92%] px-3.5 py-2.5 rounded-xl text-[13px] font-medium leading-relaxed space-y-1.5"
                   style={{ background: theme.accentSoft, color: theme.ink }}
                 >
-                  {m.gentleTip}
+                  <div className="flex items-start gap-1.5">
+                    <Sparkles size={14} className="shrink-0 mt-0.5" style={{ color: theme.accent }} />
+                    <span>{m.feedbackTr}</span>
+                  </div>
+                  {m.naturalUpgrade && (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onPlayNatural(m.naturalUpgrade!, 0.92)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-bold border-0 cursor-pointer"
+                        style={{ background: theme.card, color: theme.ink }}
+                      >
+                        <Volume2 size={12} />
+                        Dinle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveUpgrade(m.naturalUpgrade!)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-bold border-0 cursor-pointer"
+                        style={{ background: theme.card, color: theme.accent }}
+                      >
+                        <BookmarkPlus size={12} />
+                        Kaydet
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           );
         })}
 
-        {isListening && (
-          <div className="flex flex-col items-center gap-2 py-2">
-            <div className="bars-live flex items-center gap-1 h-5">
-              {[0, 0.12, 0.24, 0.36, 0.18].map((delay, idx) => (
-                <span
-                  key={idx}
-                  className="vbar w-1 h-5 rounded-full"
-                  style={{ background: theme.accent, animationDelay: `${delay}s` }}
-                />
-              ))}
+        {/* Mission Completion Celebration Card */}
+        {missionCompleted && (
+          <div
+            className="p-3.5 rounded-2xl space-y-2"
+            style={{ background: theme.accentSoft, border: `1px solid ${theme.border}` }}
+          >
+            <div className="flex items-center gap-2 text-[14px] font-extrabold" style={{ color: theme.accent }}>
+              <CheckCircle2 size={17} />
+              <span>{missionCfg.labelTr} görevi tamamlandı!</span>
             </div>
-            {transcript && (
-              <div className="text-[13.5px] font-bold text-center" style={{ color: theme.accent }}>
-                “{transcript}”
-              </div>
-            )}
+            <div className="text-[12.5px] font-medium" style={{ color: theme.ink }}>
+              {messages.filter((m) => m.role === 'user').length} tur akıcı konuşma yaptın
+              {avgVoiceClarity !== null ? ` · Ortalama telaffuz netliği: %${avgVoiceClarity}` : ''}.
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setResetNonce((n) => n + 1)}
+                className="px-3 py-1.5 rounded-xl text-[12px] font-bold border-0 cursor-pointer"
+                style={{ background: theme.ink, color: theme.bg }}
+              >
+                Tekrar Pratik Yap
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = COACH_MISSIONS.findIndex((m) => m.id === topicMode);
+                  const next = COACH_MISSIONS[(idx + 1) % COACH_MISSIONS.length];
+                  setTopicMode(next.id);
+                }}
+                className="px-3 py-1.5 rounded-xl text-[12px] font-bold border-0 cursor-pointer"
+                style={{ background: theme.card, color: theme.ink }}
+              >
+                Sonraki Senaryo
+              </button>
+            </div>
           </div>
         )}
+
+        {/* Real-Time Streaming Transcript & 20 Hz RMS Waveform Card */}
+        {isListening && (
+          <div
+            className="p-3.5 rounded-2xl flex flex-col items-center gap-2.5"
+            style={{ background: theme.surface, border: `1px solid ${theme.accent}` }}
+          >
+            <div className="flex items-center justify-center gap-1 h-7">
+              {[0.55, 0.85, 1.0, 0.72, 0.95, 0.65, 0.48].map((mult, idx) => {
+                const barH = Math.max(6, Math.round((0.18 + audioLevel * 0.82) * mult * 26));
+                return (
+                  <span
+                    key={idx}
+                    className="w-1.5 rounded-full transition-all duration-75"
+                    style={{ height: `${barH}px`, background: theme.accent }}
+                  />
+                );
+              })}
+            </div>
+            <div className="text-[14px] font-semibold text-center leading-snug min-h-[20px]" style={{ color: theme.ink }}>
+              {transcript ? `“${transcript}”` : 'Dinliyorum… rahatça konuş'}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onCancelListening}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-bold border-0 cursor-pointer"
+                style={{ background: theme.card, color: theme.mute }}
+              >
+                <X size={13} />
+                İptal
+              </button>
+              <button
+                type="button"
+                onClick={onStopListening}
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-[12px] font-bold border-0 cursor-pointer"
+                style={{ background: theme.accent, color: theme.accentInk }}
+              >
+                <Send size={13} />
+                Bitir & Gönder
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div ref={threadEndRef} />
       </div>
 
-      {hintOpen && (
+      {/* Dynamic Per-Turn Reply Hints */}
+      {hintOpen && currentHints.length > 0 && (
         <div
           className="shrink-0 p-2.5 rounded-2xl space-y-1.5 card-elevated"
           style={{ background: theme.card, border: `1px solid ${theme.border}` }}
         >
-          {hints.map((hint, idx) => (
+          {currentHints.map((hint, idx) => (
             <button
-              key={idx}
+              key={`${hint}-${idx}`}
               type="button"
-              onClick={() => sendMessage(hint.replace(/^"|"$/g, ''))}
-              className="w-full text-left px-3 py-2 rounded-xl text-[13.5px] font-semibold border-0 cursor-pointer"
+              onClick={() => submitLearnerTurn(hint.replace(/^"|"$/g, ''), 'text')}
+              className="w-full text-left px-3 py-2 rounded-xl text-[13.5px] font-semibold border-0 cursor-pointer transition active:scale-[0.99]"
               style={{ background: theme.surface, color: theme.ink }}
             >
               {hint}
@@ -290,15 +605,13 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
         </div>
       )}
 
+      {/* Keyboard-Safe Input & Mic Bar (16px font prevents iOS WKWebView zoom!) */}
       <div className="shrink-0 flex items-center gap-2 pt-0.5">
         <button
           type="button"
-          onClick={() => {
-            setHintOpen((o) => !o);
-            setUsedHint(true);
-          }}
+          onClick={() => setHintOpen((o) => !o)}
           aria-label="İpucu"
-          className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0"
+          className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition"
           style={{
             background: hintOpen ? theme.accent : theme.surface,
             color: hintOpen ? theme.accentInk : theme.ink,
@@ -312,10 +625,10 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') sendMessage(input);
+            if (e.key === 'Enter') submitLearnerTurn(input, 'text');
           }}
-          placeholder="Yaz veya konuş..."
-          className="flex-1 px-4 py-2.5 rounded-full text-[15px] font-medium outline-none"
+          placeholder="Yaz veya mikrofona dokun..."
+          className="flex-1 min-w-0 px-4 py-2.5 rounded-full text-[16px] font-medium outline-none"
           style={{
             background: theme.card,
             color: theme.ink,
@@ -327,7 +640,7 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
           <button
             type="button"
             aria-label="Gönder"
-            onClick={() => sendMessage(input)}
+            onClick={() => submitLearnerTurn(input, 'text')}
             className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0"
             style={{ background: theme.accent, color: theme.accentInk }}
           >
@@ -337,11 +650,11 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
           <button
             type="button"
             aria-label={isListening ? 'Durdur' : 'Konuş'}
-            onClick={toggleMic}
-            className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0"
+            onClick={handleToggleMic}
+            className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
             style={{
-              background: isListening ? theme.accent : theme.ink,
-              color: isListening ? theme.accentInk : theme.bg,
+              background: isListening ? '#EF4444' : theme.ink,
+              color: '#FFFFFF',
             }}
           >
             {isListening ? <MicOff size={17} /> : <Mic size={17} />}

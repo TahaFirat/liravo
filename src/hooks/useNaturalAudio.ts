@@ -7,7 +7,8 @@ import {
   webSpeakSteps,
 } from '../native/liravoNative.js';
 
-export type VoicePreset = 'george' | 'andrew' | 'michael' | 'brian';
+import type { VoicePreset } from '../../shared/voices.js';
+export type { VoicePreset } from '../../shared/voices.js';
 
 export interface StitchedStep {
   text: string;

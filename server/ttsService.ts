@@ -5,7 +5,8 @@ import readline from 'node:readline';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
-export type VoicePreset = 'george' | 'andrew' | 'michael' | 'brian';
+import { normalizeVoicePreset, type VoicePreset } from '../shared/voices.js';
+export type { VoicePreset } from '../shared/voices.js';
 
 export type ReaderLevel = 'easy' | 'medium' | 'advanced';
 export type TtsPriority = 'high' | 'low';
@@ -13,7 +14,7 @@ export type TtsPriority = 'high' | 'low';
 export interface VoiceCatalogEntry {
   id: VoicePreset;
   name: string;
-  gender: 'male';
+  gender: 'male' | 'female';
   engine: 'local-gpu-studio';
   taglineTr: string;
   kokoroVoice: string;
@@ -23,20 +24,13 @@ export interface VoiceCatalogEntry {
   edgeTurkishFallback: string;
 }
 
-/**
- * Curated Foreign Male + Broadcast-Diction Studio Turkish Male Voice System (RTX 4060 GPU):
- * - English: **Kokoro-82M FP16 ONNX + Misaki G2P** (4 charismatic US/UK male narrators, led by Andrew `bm_lewis`).
- * - Turkish: **Anka-TTS (F5-TTS Flow Matching DiT 336M + Vocos 24kHz, BF16 CUDA)** — 4 studio-diction
- *   Turkish male voice actors (`kerem`, `demir`, `mert`, `kaan`) with zero robotic buzz and 1.73% WER!
- * - Single-pass 24kHz PCM studio stitching + RAM LRU cache + live-first priority scheduling!
- */
 export const VOICE_CATALOG: VoiceCatalogEntry[] = [
   {
-    id: 'george',
-    name: 'George · Mert',
+    id: 'voice_1',
+    name: 'Ses 1 · Sıcak Erkek',
     gender: 'male',
     engine: 'local-gpu-studio',
-    taglineTr: 'İngiliz · BBC & İstanbul Diksiyon',
+    taglineTr: 'Doğal & Dengeli',
     kokoroVoice: 'bm_george',
     neuralVoice: 'en-GB-RyanNeural',
     fallbackEnglishVoice: 'en-US-BrianMultilingualNeural',
@@ -44,11 +38,11 @@ export const VOICE_CATALOG: VoiceCatalogEntry[] = [
     edgeTurkishFallback: 'tr-TR-AhmetNeural',
   },
   {
-    id: 'andrew',
-    name: 'Andrew · Kerem',
+    id: 'voice_2',
+    name: 'Ses 2 · Derin Erkek',
     gender: 'male',
     engine: 'local-gpu-studio',
-    taglineTr: 'İngiliz · Belgesel & Bariton',
+    taglineTr: 'Stüdyo & Spiker',
     kokoroVoice: 'bm_lewis',
     neuralVoice: 'en-US-AndrewMultilingualNeural',
     fallbackEnglishVoice: 'en-GB-RyanNeural',
@@ -56,28 +50,28 @@ export const VOICE_CATALOG: VoiceCatalogEntry[] = [
     edgeTurkishFallback: 'tr-TR-AhmetNeural',
   },
   {
-    id: 'michael',
-    name: 'Michael · Demir',
-    gender: 'male',
+    id: 'voice_3',
+    name: 'Ses 3 · Akıcı Kadın',
+    gender: 'female',
     engine: 'local-gpu-studio',
-    taglineTr: 'Amerikan · Sıcak Anlatıcı',
-    kokoroVoice: 'am_michael',
-    neuralVoice: 'en-US-BrianMultilingualNeural',
-    fallbackEnglishVoice: 'en-GB-RyanNeural',
+    taglineTr: 'Net & Canlı',
+    kokoroVoice: 'af_heart',
+    neuralVoice: 'en-US-AriaNeural',
+    fallbackEnglishVoice: 'en-GB-SoniaNeural',
     turkishMaleVoice: 'demir',
-    edgeTurkishFallback: 'tr-TR-AhmetNeural',
+    edgeTurkishFallback: 'tr-TR-EmelNeural',
   },
   {
-    id: 'brian',
-    name: 'Brian · Kaan',
-    gender: 'male',
+    id: 'voice_4',
+    name: 'Ses 4 · Samimi Kadın',
+    gender: 'female',
     engine: 'local-gpu-studio',
-    taglineTr: 'Amerikan · Akıcı Podcast',
-    kokoroVoice: 'am_fenrir',
-    neuralVoice: 'en-US-BrianMultilingualNeural',
-    fallbackEnglishVoice: 'en-GB-RyanNeural',
+    taglineTr: 'Sıcak & Rahat',
+    kokoroVoice: 'bf_emma',
+    neuralVoice: 'en-GB-SoniaNeural',
+    fallbackEnglishVoice: 'en-US-AriaNeural',
     turkishMaleVoice: 'kaan',
-    edgeTurkishFallback: 'tr-TR-AhmetNeural',
+    edgeTurkishFallback: 'tr-TR-EmelNeural',
   },
 ];
 
@@ -540,8 +534,8 @@ function ensureCacheDir() {
   }
 }
 
-export function resolveVoiceEntry(preset: string = 'george'): VoiceCatalogEntry {
-  const normalized = preset.replace(/^kokoro_/, '') as VoicePreset;
+export function resolveVoiceEntry(preset: string = 'voice_1'): VoiceCatalogEntry {
+  const normalized = normalizeVoicePreset(preset.replace(/^kokoro_/, ''));
   return VOICE_CATALOG.find((v) => v.id === normalized) ?? VOICE_CATALOG[0];
 }
 
@@ -605,7 +599,7 @@ export async function synthesizeNaturalSpeech(params: {
   if (!cleanText) throw new Error('Metin boş olamaz.');
 
   ensureCacheDir();
-  const entry = resolveVoiceEntry(params.preset ?? 'george');
+  const entry = resolveVoiceEntry(params.preset ?? 'voice_1');
   const speedNum = rateToNumber(params.rate);
   const priority: TtsPriority = params.priority ?? 'high';
   const lang = params.lang.toLowerCase();
@@ -701,7 +695,7 @@ export async function synthesizeStitchedSegment(params: {
   if (validSteps.length === 0) throw new Error('Adımlar boş olamaz.');
 
   ensureCacheDir();
-  const entry = resolveVoiceEntry(params.preset ?? 'george');
+  const entry = resolveVoiceEntry(params.preset ?? 'voice_1');
   const speedNum = rateToNumber(params.rate);
   const priority: TtsPriority = params.priority ?? 'high';
 

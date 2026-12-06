@@ -20,6 +20,7 @@ import {
 } from './native/liravoNative.js';
 import { useSpeech } from './hooks/useSpeech.js';
 import { useNaturalAudio, type VoicePreset } from './hooks/useNaturalAudio.js';
+import { getVoiceProfile, normalizeVoicePreset, VOICE_PROFILES } from '../shared/voices.js';
 import { LiquidGlassNavbar, type CleanTabId } from './components/LiquidGlassNavbar.js';
 import { SarmalLogo } from './components/SarmalLogo.js';
 import { Toast } from './components/Toast.js';
@@ -34,21 +35,11 @@ import { SAMPLE_READER_DOCUMENTS, type UserDocument } from './utils/smartPhraseA
 const THEME_KEYS: ThemeId[] = ['paper', 'night', 'botanic', 'swiss'];
 const LANG_KEYS: LangCode[] = ['en', 'es', 'de', 'ja'];
 
-const MALE_STUDIO_VOICES: Array<{
-  id: VoicePreset;
-  shortName: string;
-  label: string;
-}> = [
-  { id: 'george', shortName: 'George', label: 'George · Mert' },
-  { id: 'andrew', shortName: 'Andrew', label: 'Andrew · Kerem' },
-  { id: 'michael', shortName: 'Michael', label: 'Michael · Demir' },
-  { id: 'brian', shortName: 'Brian', label: 'Brian · Kaan' },
-];
-
 const LS_GOAL_KEY = 'sarmal_daily_goal_min';
 const LS_RESUME_KEY = 'sarmal_resume_v1';
 const LS_CUSTOM_TEXTS_KEY = 'sarmal_custom_texts_v1';
 const LS_USER_DOCS_KEY = 'liravo_user_docs_v1';
+const LS_VOICE_KEY = 'liravo_voice_preset_v1';
 
 function readJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -81,7 +72,13 @@ function formatTodayShortTr(): string {
 export function App() {
   const [themeId, setThemeId] = useState<ThemeId>('paper');
   const [lang, setLang] = useState<LangCode>('en');
-  const [voicePreset, setVoicePreset] = useState<VoicePreset>('george');
+  const [voicePreset, setVoicePreset] = useState<VoicePreset>(() => {
+    try {
+      return normalizeVoicePreset(localStorage.getItem(LS_VOICE_KEY));
+    } catch {
+      return 'voice_1';
+    }
+  });
   const [activeTab, setActiveTab] = useState<CleanTabId>(0);
   const [sleepView, setSleepView] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -310,7 +307,6 @@ export function App() {
     setActivePodcastId(podcastId);
     setSleepView(enableSleep);
     if (enableSleep) {
-      setVoicePreset('george');
       audio.toggleAmbient(true);
     }
     setActiveTab(2);
@@ -457,37 +453,11 @@ export function App() {
     );
   };
 
-  const handleVoiceTurn = async (params: {
-    learnerText: string;
-    targetChunk: string;
-    characterName: string;
-    usedWhisper: boolean;
-  }) => {
-    const res = await sarmalApi.submitVoiceRecast({
-      ...params,
-      lang,
-      durationSec: 4,
-    });
-    setData((prev) => {
-      if (!prev) return prev;
-      const nextVault = res.updatedVaultItem
-        ? prev.vault.map((v) => (v.id === res.updatedVaultItem!.id ? res.updatedVaultItem! : v))
-        : prev.vault;
-      return { ...prev, vault: nextVault, user: res.user ?? prev.user };
-    });
-
-    const showTip =
-      res.recast.autoFsrsGrade !== 'Good' &&
-      Boolean(res.recast.recastPhrase) &&
-      !params.learnerText.toLowerCase().includes(res.recast.recastPhrase.toLowerCase());
-
-    return {
-      reply: res.recast.fullAiReply,
-      pronScore: res.pronunciation?.overallScore,
-      gentleTip: showTip
-        ? `Daha doğal: “${res.recast.recastPhrase}” — ${res.recast.whyTr}`
-        : undefined,
-    };
+  const handleLogSpeaking = async () => {
+    const updatedUser = await sarmalApi.logStrand('output', 1, lang);
+    if (updatedUser) {
+      setData((prev) => (prev ? { ...prev, user: updatedUser } : prev));
+    }
   };
 
   const handleLogListening = async () => {
@@ -497,19 +467,31 @@ export function App() {
     }
   };
 
-  const handlePreviewVoice = (preset: VoicePreset, name: string) => {
+  const handlePreviewVoice = (preset: VoicePreset, label: string) => {
     audio.stop();
     setVoicePreset(preset);
+    try {
+      localStorage.setItem(LS_VOICE_KEY, preset);
+    } catch {
+      // ignore storage errors
+    }
+    const profile = getVoiceProfile(preset);
+    const targetSample: Record<LangCode, string> = {
+      en: 'Good morning, let us enjoy a calm story together.',
+      es: 'Buenos días, disfrutemos juntos de una historia tranquila.',
+      de: 'Guten Morgen, lass uns gemeinsam eine ruhige Geschichte hören.',
+      ja: 'おはようございます。一緒に物語を聞きましょう。',
+    };
     audio.playStitchedSegment(
       [
-        { text: 'Good morning, let us enjoy a calm story together.', lang: 'en', pauseAfterMs: 320 },
-        { text: 'Günaydın, şimdi birlikte doğal ve akıcı bir hikâye dinleyelim.', lang: 'tr', pauseAfterMs: 180 },
+        { text: profile.previewTr, lang: 'tr', pauseAfterMs: 260 },
+        { text: targetSample[lang] ?? targetSample.en, lang, pauseAfterMs: 140 },
       ],
       0.98,
       undefined,
       preset
     );
-    showToast(name);
+    showToast(label);
   };
 
   const handleCloseSettings = () => {
@@ -624,7 +606,7 @@ export function App() {
               >
                 <span style={{ color: activeTheme.accent }}>{LANG_META[lang].shortLabel}</span>
                 <span className="opacity-25">·</span>
-                <span>{MALE_STUDIO_VOICES.find((v) => v.id === voicePreset)?.shortName ?? 'George'}</span>
+                <span>{getVoiceProfile(voicePreset).shortLabel}</span>
                 <SlidersHorizontal size={13} className="opacity-65 ml-0.5" />
               </button>
             </header>
@@ -637,9 +619,12 @@ export function App() {
               isFixedViewportTab ? 'overflow-hidden flex flex-col' : 'app-scroll'
             }`}
             style={{
-              paddingBottom: isFixedViewportTab
-                ? 'calc(max(10px, var(--safe-bottom, 0px)) + 70px)'
-                : 'calc(max(10px, var(--safe-bottom, 0px)) + 88px)',
+              paddingBottom:
+                activeTab === 3
+                  ? 'max(calc(max(10px, var(--safe-bottom, 0px)) + 70px), calc(var(--keyboard-height, 0px) + 10px))'
+                  : isFixedViewportTab
+                  ? 'calc(max(10px, var(--safe-bottom, 0px)) + 70px)'
+                  : 'calc(max(10px, var(--safe-bottom, 0px)) + 88px)',
             }}
           >
             {activeTab === 0 && (
@@ -722,16 +707,19 @@ export function App() {
               <VoicePracticeScreen
                 theme={activeTheme}
                 lang={lang}
+                cefrLevel={data.user.currentCefr}
                 activeArticle={activePodcast}
-                episodes={data.episodes}
                 isListening={speechMic.isListening}
                 transcript={speechMic.transcript}
+                audioLevel={speechMic.audioLevel}
                 onStartListening={speechMic.startListening}
                 onStopListening={speechMic.stopListening}
-                onPlayNatural={(text) => {
-                  audio.playClip(text, lang, 0.96);
+                onCancelListening={speechMic.cancelListening}
+                onPlayNatural={(text, rate) => {
+                  audio.playClip(text, lang, rate ?? 0.96);
                 }}
-                onSubmitTurn={handleVoiceTurn}
+                onSavePhrase={handleSavePhrase}
+                onLogSpeakingMinute={handleLogSpeaking}
                 onNotify={showToast}
               />
             )}
@@ -811,7 +799,7 @@ export function App() {
                 Ses
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {MALE_STUDIO_VOICES.map((v) => {
+                {VOICE_PROFILES.map((v) => {
                   const active = voicePreset === v.id;
                   return (
                     <button
@@ -824,7 +812,10 @@ export function App() {
                         color: active ? activeTheme.bg : activeTheme.ink,
                       }}
                     >
-                      <span className="text-[14px] font-bold truncate">{v.label}</span>
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-bold truncate">{v.label}</div>
+                        <div className="text-[11px] opacity-65 truncate">{v.subtitleTr}</div>
+                      </div>
                       <Volume2 size={14} className="opacity-70 shrink-0" />
                     </button>
                   );
@@ -886,7 +877,7 @@ export function App() {
               className="pt-3 flex items-center justify-between text-[12px] font-semibold"
               style={{ borderTop: `1px solid ${activeTheme.border}`, color: activeTheme.mute }}
             >
-              <span>Liravo v1.1</span>
+              <span>Liravo v1.3</span>
               <div className="flex items-center gap-3">
                 <a
                   href="https://tahafirat.github.io/liravo/privacy.html"

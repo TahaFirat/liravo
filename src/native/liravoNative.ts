@@ -14,10 +14,29 @@ import {
 } from '../../shared/translationUtils.js';
 import type { CefrLevel, LangCode } from '../../shared/types.js';
 
+import type { PluginListenerHandle } from '@capacitor/core';
+
 export interface NativeSpeechStep {
   text: string;
   lang: string;
   pauseAfterMs?: number;
+}
+
+export interface SpeechSegmentTelemetry {
+  text: string;
+  confidence: number; // 0.0 .. 1.0
+  timestampSec: number;
+  durationSec: number;
+}
+
+export interface SpeechFinalResult {
+  transcript: string;
+  segments: SpeechSegmentTelemetry[];
+  durationSec: number;
+  avgConfidence: number; // 0 .. 100
+  wpm: number;
+  pauseCount: number;
+  source: 'native-ios' | 'web-speech';
 }
 
 interface LiravoAudioPluginInterface {
@@ -31,10 +50,112 @@ interface LiravoAudioPluginInterface {
 
 interface LiravoHttpPluginInterface {
   fetchText(options: { url: string }): Promise<{ text: string; status: number }>;
+  postJson(options: {
+    url: string;
+    body: string;
+    headers?: Record<string, string>;
+    timeoutSec?: number;
+  }): Promise<{ text: string; status: number }>;
+}
+
+interface LiravoSpeechPluginInterface {
+  isAvailable(): Promise<{ available: boolean; authorized: boolean }>;
+  startListening(options: {
+    lang: string;
+    contextualStrings?: string[];
+    autoStopSilenceMs?: number;
+  }): Promise<{ started: boolean; error?: string }>;
+  stopListening(): Promise<void>;
+  cancelListening(): Promise<void>;
+  addListener(
+    eventName: 'speechPartial',
+    listenerFunc: (data: { transcript: string; segments?: SpeechSegmentTelemetry[] }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'speechLevel',
+    listenerFunc: (data: { level: number }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'speechFinal',
+    listenerFunc: (data: SpeechFinalResult) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'speechError',
+    listenerFunc: (data: { message: string }) => void
+  ): Promise<PluginListenerHandle>;
 }
 
 const LiravoAudio = registerPlugin<LiravoAudioPluginInterface>('LiravoAudio');
 const LiravoHttp = registerPlugin<LiravoHttpPluginInterface>('LiravoHttp');
+const LiravoSpeech = registerPlugin<LiravoSpeechPluginInterface>('LiravoSpeech');
+
+export async function nativeStartSpeech(options: {
+  lang: string;
+  contextualStrings?: string[];
+  autoStopSilenceMs?: number;
+}): Promise<{ started: boolean; error?: string }> {
+  if (!isNativeApp()) return { started: false, error: 'not-native' };
+  try {
+    return await LiravoSpeech.startListening(options);
+  } catch (err) {
+    return { started: false, error: String(err) };
+  }
+}
+
+export function nativeStopSpeech(): void {
+  if (!isNativeApp()) return;
+  LiravoSpeech.stopListening().catch(() => undefined);
+}
+
+export function nativeCancelSpeech(): void {
+  if (!isNativeApp()) return;
+  LiravoSpeech.cancelListening().catch(() => undefined);
+}
+
+export async function subscribeNativeSpeech(handlers: {
+  onPartial?: (transcript: string, segments: SpeechSegmentTelemetry[]) => void;
+  onLevel?: (level: number) => void;
+  onFinal?: (result: SpeechFinalResult) => void;
+  onError?: (message: string) => void;
+}): Promise<() => void> {
+  if (!isNativeApp()) return () => undefined;
+  const handles: PluginListenerHandle[] = [];
+  try {
+    if (handlers.onPartial) {
+      handles.push(
+        await LiravoSpeech.addListener('speechPartial', (d) =>
+          handlers.onPartial?.(String(d?.transcript ?? ''), Array.isArray(d?.segments) ? d.segments : [])
+        )
+      );
+    }
+    if (handlers.onLevel) {
+      handles.push(
+        await LiravoSpeech.addListener('speechLevel', (d) =>
+          handlers.onLevel?.(Number(d?.level ?? 0))
+        )
+      );
+    }
+    if (handlers.onFinal) {
+      handles.push(
+        await LiravoSpeech.addListener('speechFinal', (d) => handlers.onFinal?.(d))
+      );
+    }
+    if (handlers.onError) {
+      handles.push(
+        await LiravoSpeech.addListener('speechError', (d) =>
+          handlers.onError?.(String(d?.message ?? 'Konuşma tanıma hatası'))
+        )
+      );
+    }
+  } catch {
+    // ignore listener errors
+  }
+  return () => {
+    for (const h of handles) {
+      h.remove().catch(() => undefined);
+    }
+  };
+}
 
 export function isNativeApp(): boolean {
   try {
