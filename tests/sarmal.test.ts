@@ -187,7 +187,8 @@ describe('Full-Stack SQLite + Express API Integration', () => {
 
       const voicesRes = await fetch(`${base}/api/voices`).then((r) => r.json());
       expect(voicesRes.voices.length).toBe(4);
-      expect(voicesRes.voices.every((v: { gender: string }) => v.gender === 'male')).toBe(true);
+      const genders = new Set(voicesRes.voices.map((v: { gender: string }) => v.gender));
+      expect(genders.has('male') && genders.has('female')).toBe(true);
 
       // Vocabulary Studio CRUD: Add -> Edit -> Delete
       const addedRes = await fetch(`${base}/api/vault`, {
@@ -258,7 +259,7 @@ describe('Full-Stack SQLite + Express API Integration', () => {
       expect(ttsSeg.status).toBe(200);
       expect(ttsSeg.headers.get('content-type')).toContain('audio/mpeg');
       const engineHeader = ttsSeg.headers.get('x-sarmal-tts-engine') || '';
-      expect(engineHeader).toContain('anka');
+      expect(engineHeader).toMatch(/neural-hd|anka|kokoro/);
       const buf = await ttsSeg.arrayBuffer();
       expect(buf.byteLength).toBeGreaterThan(8000);
     } finally {

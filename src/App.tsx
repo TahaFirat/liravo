@@ -17,7 +17,9 @@ import {
   importCustomTextSmart,
   isNativeApp,
   nativeClearAudioCache,
+  subscribeNativeAudioStep,
   syncNativeStatusBar,
+  type NativeAudioEngine,
 } from './native/liravoNative.js';
 import { useSpeech } from './hooks/useSpeech.js';
 import { useNaturalAudio, type VoicePreset } from './hooks/useNaturalAudio.js';
@@ -114,7 +116,21 @@ export function App() {
   const [loadingLiveNews, setLoadingLiveNews] = useState(false);
   const [activePodcastId, setActivePodcastId] = useState<string>('world-greece-aesop-wolf');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [activeAudioEngine, setActiveAudioEngine] = useState<NativeAudioEngine | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let dispose: (() => void) | null = null;
+    subscribeNativeAudioStep((ev) => {
+      if (ev.engine) setActiveAudioEngine(ev.engine);
+    }).then((unsub) => {
+      dispose = unsub;
+    });
+    return () => {
+      dispose?.();
+    };
+  }, []);
 
   const speechMic = useSpeech(lang);
   const audio = useNaturalAudio(voicePreset);
@@ -838,8 +854,22 @@ export function App() {
             </div>
 
             <div className="space-y-2">
-              <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
-                Konuşma Sesi
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
+                  Konuşma Sesi
+                </div>
+                {activeAudioEngine && (
+                  <span
+                    className="text-[10.5px] font-bold px-2 py-0.5 rounded-full"
+                    style={{ background: activeTheme.surface, color: activeTheme.accent }}
+                  >
+                    {activeAudioEngine === 'studio-cloud'
+                      ? 'Stüdyo Ses'
+                      : activeAudioEngine === 'studio-device'
+                        ? 'Cihaz İçi Nöral'
+                        : 'Sistem Sesi'}
+                  </span>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {VOICE_PROFILES.map((v) => {
@@ -1129,7 +1159,7 @@ export function App() {
               className="pt-3 flex items-center justify-between text-[12px] font-semibold"
               style={{ borderTop: `1px solid ${activeTheme.border}`, color: activeTheme.mute }}
             >
-              <span>Liravo v1.4</span>
+              <span>Liravo v1.5</span>
               <div className="flex items-center gap-3">
                 <a
                   href="https://tahafirat.github.io/liravo/privacy.html"

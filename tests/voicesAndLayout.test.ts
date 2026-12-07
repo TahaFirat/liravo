@@ -61,4 +61,58 @@ describe('4 Distinct Neutral Voices & Safe-Area Layout Guard (v1.4.0)', () => {
     expect(html).toContain('viewport-fit=cover');
     expect(html).toContain('maximum-scale=1.0');
   });
+
+  it('generates valid Sherpa-ONNX Kokoro metadata, tokens.txt space syntax, and 4 distinct blended voices', async () => {
+    const bundlerPath = '../scripts/bundle_ci_turkish_tts.mjs';
+    const bundler = (await import(/* @vite-ignore */ bundlerPath)) as {
+      buildOnnxMetadataPropsBuffer: (entries: Record<string, string>) => Buffer;
+      buildSherpaKokoroTokensTxt: (vocab: Record<string, number>) => string;
+      blendVoiceBuffers: (a: Buffer, b: Buffer, alpha: number) => Buffer;
+    };
+
+    const metaBuf = bundler.buildOnnxMetadataPropsBuffer({
+      sample_rate: '24000',
+      n_speakers: '4',
+      style_dim: '510,1,256',
+      version: '2',
+    });
+    expect(metaBuf[0]).toBe(0x72); // ModelProto.metadata_props field 14 wire type 2
+    const metaStr = metaBuf.toString('utf8');
+    expect(metaStr).toContain('sample_rate');
+    expect(metaStr).toContain('24000');
+    expect(metaStr).toContain('style_dim');
+    expect(metaStr).toContain('510,1,256');
+    expect(metaStr).toContain('n_speakers');
+
+    const tokensTxt = bundler.buildSherpaKokoroTokensTxt({
+      ' ': 16,
+      a: 43,
+      'ʧ': 133,
+      'ʤ': 82,
+      'ˈ': 156,
+    });
+    expect(tokensTxt).toContain('  16\n');
+    expect(tokensTxt).toContain('a 43\n');
+    expect(tokensTxt).toContain('ʧ 133\n');
+    expect(tokensTxt).toContain('ˈ 156\n');
+
+    const a = Buffer.alloc(16);
+    const b = Buffer.alloc(16);
+    for (let i = 0; i < 4; i += 1) {
+      a.writeFloatLE(1.0, i * 4);
+      b.writeFloatLE(-1.0, i * 4);
+    }
+    const mixed = bundler.blendVoiceBuffers(a, b, 0.85);
+    expect(mixed.readFloatLE(0)).toBeCloseTo(0.7, 5);
+    expect(Buffer.compare(a, mixed)).not.toBe(0);
+    expect(Buffer.compare(b, mixed)).not.toBe(0);
+
+    const swift = fs.readFileSync(path.resolve(process.cwd(), 'ios/App/App/CapacitorView.swift'), 'utf8');
+    expect(swift).toContain('import Network');
+    expect(swift).toContain('NWProtocolWebSocket.Options()');
+    expect(swift).toContain('sherpaOnnxOfflineTtsKokoroModelConfig');
+    expect(swift).toContain('CanoraOfflineTurkishEngine');
+    expect(swift).toContain('CanoraTurkishPhonemizer');
+    expect(swift).toContain('"engine": engineName');
+  });
 });

@@ -39,11 +39,14 @@ export interface SpeechFinalResult {
   source: 'native-ios' | 'web-speech';
 }
 
+export type NativeAudioEngine = 'studio-cloud' | 'studio-device' | 'system-fallback';
+
 export interface NativeAudioStepEvent {
   stepIndex: number;
   totalSteps: number;
   lang: string;
   durationSec: number;
+  engine?: NativeAudioEngine;
 }
 
 interface LiravoAudioPluginInterface {
