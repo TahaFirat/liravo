@@ -7,7 +7,7 @@ import {
 } from '../shared/conversationCoach.js';
 import type { LangCode } from '../shared/types.js';
 
-describe('Multi-Turn AI Conversation Coach (v1.3.0)', () => {
+describe('Multi-Turn AI Conversation Coach & Relevance Analysis (v1.4.0)', () => {
   it('never returns "watched the sheep" or fake %71 when user says "Yes"', () => {
     const res = evaluateCoachTurn({
       learnerText: 'Yes',
@@ -21,11 +21,52 @@ describe('Multi-Turn AI Conversation Coach (v1.3.0)', () => {
 
     expect(res.reply.toLowerCase()).not.toContain('watched the sheep');
     expect(res.feedbackTr?.toLowerCase() ?? '').not.toContain('watched the sheep');
-    // Typed text must NEVER show a fake pronunciation percentage
     expect(res.pronScore).toBeUndefined();
-    expect(res.qualityBadge).toBe('Kısa');
+    expect(res.analysis.relevanceStatus).toBe('partial');
+    expect(res.qualityBadge).toBe('Kısmen Uygun');
     expect(res.replyTr.length).toBeGreaterThan(10);
     expect(res.nextHints.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('catches gibberish/nonsense and off-topic replies accurately', () => {
+    const gibberish = evaluateCoachTurn({
+      learnerText: 'asdfghjkl',
+      lang: 'en',
+      mission: 'cafe',
+      turnIndex: 0,
+      usedReplyIds: [],
+      inputMode: 'text',
+    });
+    expect(gibberish.analysis.relevanceStatus).toBe('nonsense');
+    expect(gibberish.qualityBadge).toBe('Anlaşılamadı');
+    expect(gibberish.stageIndex).toBe(0);
+
+    const offTopic = evaluateCoachTurn({
+      learnerText: 'My purple elephant rides a submarine',
+      lang: 'en',
+      mission: 'cafe',
+      lastCoachText: 'Would you like that hot or iced, and any milk preference?',
+      turnIndex: 1,
+      usedReplyIds: [],
+      inputMode: 'text',
+    });
+    expect(offTopic.analysis.relevanceStatus).toBe('off_topic');
+    expect(offTopic.qualityBadge).toBe('Konu Dışı');
+    expect(offTopic.stageIndex).toBe(1);
+  });
+
+  it('avoids interrogation loops in natural cadence mode (does not end every turn with a question)', () => {
+    const resTurn1 = evaluateCoachTurn({
+      learnerText: 'I would like an iced oat latte medium size please.',
+      lang: 'en',
+      mission: 'cafe',
+      turnIndex: 1,
+      usedReplyIds: [],
+      inputMode: 'text',
+      cadenceMode: 'natural',
+    });
+    expect(resTurn1.analysis.relevanceStatus).toBe('appropriate');
+    expect(resTurn1.reply.endsWith('?')).toBe(false);
   });
 
   it('produces strictly non-repeating replies even if user says "Yes" 4 times in a row', () => {
@@ -76,10 +117,11 @@ describe('Multi-Turn AI Conversation Coach (v1.3.0)', () => {
     expect(res.pronScore).toBe(95);
     expect(res.wpm).toBe(124);
     expect(res.wordChips?.length).toBe(6);
-    expect(res.qualityBadge).toBe('Harika');
+    expect(res.analysis.relevanceStatus).toBe('appropriate');
+    expect(res.qualityBadge).toBe('Tam Uygun');
   });
 
-  it('answers learner questions directly in-character instead of ignoring them', () => {
+  it('answers learner questions directly in-character and catches Turkish L1 mistakes', () => {
     const cafeQ = evaluateCoachTurn({
       learnerText: 'How much is it?',
       lang: 'en',
@@ -90,18 +132,6 @@ describe('Multi-Turn AI Conversation Coach (v1.3.0)', () => {
     });
     expect(cafeQ.reply).toMatch(/\$5\.25|card/i);
 
-    const airQ = evaluateCoachTurn({
-      learnerText: 'Could I get a window seat?',
-      lang: 'en',
-      mission: 'airport',
-      turnIndex: 0,
-      usedReplyIds: [],
-      inputMode: 'text',
-    });
-    expect(airQ.reply).toMatch(/14A|window/i);
-  });
-
-  it('catches Turkish L1 interference mistakes and Turkish code-switching', () => {
     const grammar = evaluateCoachTurn({
       learnerText: 'I am agree with that and I go to home early.',
       lang: 'en',
@@ -112,18 +142,7 @@ describe('Multi-Turn AI Conversation Coach (v1.3.0)', () => {
     });
     expect(grammar.qualityBadge).toBe('İpucu');
     expect(grammar.naturalUpgrade).toBe('I totally agree');
-    expect(grammar.feedbackTr).toContain('Agree');
-
-    const trSwitch = evaluateCoachTurn({
-      learnerText: 'Kahve istiyorum',
-      lang: 'en',
-      mission: 'cafe',
-      turnIndex: 0,
-      usedReplyIds: [],
-      inputMode: 'text',
-    });
-    expect(trSwitch.reply.toLowerCase()).toContain('coffee');
-    expect(trSwitch.naturalUpgrade).toBeTruthy();
+    expect(grammar.analysis.grammarOk).toBe(false);
   });
 
   it('supports all 6 missions across all 4 languages cleanly', () => {

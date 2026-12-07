@@ -20,8 +20,10 @@ import {
 import type { LexicalChunk, ThemeTokens, VaultItem } from '../../shared/types.js';
 import type { BilingualPodcast, PodcastSegment } from '../../shared/podcasts.js';
 import type { MediaSessionInfo, StitchedStep, VoicePreset } from '../hooks/useNaturalAudio.js';
-import { translateTextSmart } from '../native/liravoNative.js';
+import { subscribeNativeAudioStep, translateTextSmart } from '../native/liravoNative.js';
 import { isUntranslatedEcho } from '../../shared/translationUtils.js';
+import type { FontScaleId } from '../../shared/appSettings.js';
+import { LANG_META } from '../../shared/themes.js';
 
 export type PodcastPlayMode = 'bilingual' | 'breakdown' | 'immersion';
 export type ReaderTier = 'easy' | 'medium' | 'advanced';
@@ -35,6 +37,10 @@ interface PodcastPlayerScreenProps {
   sleepDarkMode: boolean;
   loadingAudio: boolean;
   ambientOn: boolean;
+  fontScale?: FontScaleId;
+  autoAdvance?: boolean;
+  showTranslations?: boolean;
+  defaultRate?: number;
   onBackHome: () => void;
   onOpenSettings?: () => void;
   onProgressChange: (podcastId: string, segIdx: number, total: number, title: string) => void;
@@ -144,6 +150,10 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
   sleepDarkMode,
   loadingAudio,
   ambientOn,
+  fontScale = 'md',
+  autoAdvance = true,
+  showTranslations = true,
+  defaultRate,
   onBackHome,
   onOpenSettings,
   onProgressChange,
@@ -169,11 +179,25 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
   const [segmentIdx, setSegmentIdx] = useState(boundedInitial);
   const [playing, setPlaying] = useState(false);
   const [loopLine, setLoopLine] = useState(false);
-  const [mode, setMode] = useState<PodcastPlayMode>('bilingual');
+  const [mode, setMode] = useState<PodcastPlayMode>(() => (showTranslations ? 'bilingual' : 'immersion'));
   const [readerTier, setReaderTier] = useState<ReaderTier>(computeDefaultTier);
   const [levelMenuOpen, setLevelMenuOpen] = useState(false);
   const [sleepTimerIdx, setSleepTimerIdx] = useState<number>(0);
   const [lookup, setLookup] = useState<WordLookupState | null>(null);
+
+  // Live reading phase & real-time active sentence progress (driven by AVAudioPlayer duration!)
+  const [speakingLang, setSpeakingLang] = useState<string | null>(null);
+  const [liveSegProgress, setLiveSegProgress] = useState<number>(0);
+  const stepTimingRef = useRef<{
+    startMs: number;
+    durationMs: number;
+    stepIndex: number;
+    totalSteps: number;
+  } | null>(null);
+  const autoAdvanceRef = useRef(autoAdvance);
+  autoAdvanceRef.current = autoAdvance;
+  const defaultRateRef = useRef(defaultRate);
+  defaultRateRef.current = defaultRate;
 
   // End-of-story micro-quiz state
   const [quizOpen, setQuizOpen] = useState(false);
@@ -351,6 +375,55 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
   }, [sleepMinutes, playing, stopPlayback, onToggleAmbient, onNotify]);
 
   useEffect(() => {
+    setMode(showTranslations ? 'bilingual' : 'immersion');
+  }, [showTranslations]);
+
+  // Subscribe to native AVAudioPlayer step-start events for exact millisecond-accurate sentence sweep
+  useEffect(() => {
+    let unsub: (() => void) | null = null;
+    let cancelled = false;
+    subscribeNativeAudioStep((ev) => {
+      if (cancelled || !playingRef.current) return;
+      setSpeakingLang(ev.lang);
+      stepTimingRef.current = {
+        startMs: performance.now(),
+        durationMs: Math.max(500, ev.durationSec * 1000),
+        stepIndex: ev.stepIndex,
+        totalSteps: Math.max(1, ev.totalSteps),
+      };
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unsub = fn;
+    });
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, []);
+
+  // Smooth 30fps live fill across the active sentence while playing
+  useEffect(() => {
+    if (!playing) {
+      stepTimingRef.current = null;
+      setSpeakingLang(null);
+      return;
+    }
+    let rafId = 0;
+    const tick = () => {
+      const t = stepTimingRef.current;
+      if (t) {
+        const elapsed = Math.max(0, performance.now() - t.startMs);
+        const stepFrac = Math.min(0.98, elapsed / t.durationMs);
+        const combined = (t.stepIndex + stepFrac) / t.totalSteps;
+        setLiveSegProgress(Math.min(0.99, Math.max(0.05, combined)));
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [playing]);
+
+  useEffect(() => {
     return () => {
       sessionIdRef.current += 1;
       playingRef.current = false;
@@ -382,9 +455,20 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
           const seg = podcast.segments[idx];
           const currentMode = overrideMode ?? modeRef.current;
           const currentTier = overrideTier ?? tierRef.current;
-          const speed = (READER_TIERS.find((t) => t.id === currentTier) ?? READER_TIERS[1]).speed;
+          const tierSpeed = (READER_TIERS.find((t) => t.id === currentTier) ?? READER_TIERS[1]).speed;
+          const speed = defaultRateRef.current ? Math.max(0.75, Math.min(1.25, (tierSpeed + defaultRateRef.current) / 2)) : tierSpeed;
 
           const steps = buildStepsForSegment(seg, currentMode, currentTier);
+          // Initialize fallback smooth timer (immediately overridden by exact AVAudioPlayer duration on iOS!)
+          const estTotalChars = steps.reduce((sum, s) => sum + s.text.length, 0);
+          setSpeakingLang(steps[0]?.lang ?? podcast.lang);
+          setLiveSegProgress(0.05);
+          stepTimingRef.current = {
+            startMs: performance.now(),
+            durationMs: Math.max(1800, (estTotalChars / (13 * speed)) * 1000),
+            stepIndex: 0,
+            totalSteps: 1,
+          };
           const nextSeg = loopLineRef.current ? seg : podcast.segments[idx + 1];
           const nextSteps = nextSeg ? buildStepsForSegment(nextSeg, currentMode, currentTier) : undefined;
 
@@ -400,8 +484,12 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
             break;
           }
 
+          setLiveSegProgress(1);
           if (idx % 3 === 2) onLogListeningMinute();
           if (!loopLineRef.current) {
+            if (!autoAdvanceRef.current) {
+              break;
+            }
             idx += 1;
           }
         }
@@ -527,7 +615,28 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
     });
   };
 
-  const progressPct = Math.round(((safeIdx + 1) / Math.max(1, podcast.segments.length)) * 100);
+  const totalSegs = Math.max(1, podcast.segments.length);
+  const remainingSegs = Math.max(0, totalSegs - (safeIdx + 1));
+  const estRemainMin = Math.max(1, Math.ceil((remainingSegs * 7) / 60));
+  const activeTargetFont =
+    fontScale === 'lg'
+      ? 'text-[23px] sm:text-[25px] font-bold'
+      : fontScale === 'sm'
+      ? 'text-[17.5px] sm:text-[19px] font-bold'
+      : 'text-[20px] sm:text-[22px] font-bold';
+  const inactiveTargetFont =
+    fontScale === 'lg'
+      ? 'text-[20px] font-semibold'
+      : fontScale === 'sm'
+      ? 'text-[15.5px] font-semibold'
+      : 'text-[18px] font-semibold';
+  const speakingStatusLabel = playing
+    ? loadingAudio
+      ? 'Ses hazırlanıyor…'
+      : speakingLang === 'tr'
+      ? 'Türkçe çeviri okunuyor…'
+      : `${LANG_META[podcast.lang]?.nameTr ?? 'Metin'} okunuyor…`
+    : `Cümle ${safeIdx + 1} / ${totalSegs} · Dokunarak geç`;
 
   return (
     <div
@@ -782,7 +891,7 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
                 >
                   <p
                     className={`${
-                      isActive ? 'text-[20px] sm:text-[22px] font-bold' : 'text-[18px] font-semibold'
+                      isActive ? activeTargetFont : inactiveTargetFont
                     } leading-[1.6] m-0 transition-all`}
                     style={{ color: theme.ink }}
                   >
@@ -896,16 +1005,68 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
         )}
       </div>
 
-      {/* Pinned Mobile-First Two-Row Audio Control Deck (Zero Overflow on 320px+) */}
+      {/* Pinned Language Story Reading Control Deck (Live Sentence Stepper — NOT a frozen music bar!) */}
       <div
         className="shrink-0 px-3.5 py-2.5 rounded-[22px] space-y-2.5 relative card-elevated"
         style={{ background: theme.card, border: `1px solid ${theme.border}` }}
       >
-        <div className="h-1.5 rounded-full overflow-hidden" style={{ background: theme.surface }}>
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{ width: `${progressPct}%`, background: theme.accent }}
-          />
+        {/* Live Reading Phase + Interactive Tappable Sentence Stepper */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11.5px] font-bold">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${playing ? 'animate-pulse' : ''}`}
+                style={{
+                  background: playing
+                    ? speakingLang === 'tr'
+                      ? '#10B981'
+                      : theme.accent
+                    : theme.border,
+                }}
+              />
+              <span className="truncate" style={{ color: playing ? theme.ink : theme.mute }}>
+                {speakingStatusLabel}
+              </span>
+            </div>
+            <span className="f-mono shrink-0 text-[11px]" style={{ color: theme.mute }}>
+              {safeIdx + 1}/{totalSegs} · ~{estRemainMin} dk
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1" role="group" aria-label="Cümle ilerlemesi">
+            {podcast.segments.slice(0, 24).map((seg, idx) => {
+              const stepSpan = Math.max(1, Math.ceil(totalSegs / Math.min(totalSegs, 24)));
+              const mappedStart = Math.min(totalSegs - 1, idx * stepSpan);
+              const isPast = safeIdx > mappedStart + stepSpan - 1;
+              const isCurrent = safeIdx >= mappedStart && safeIdx <= mappedStart + stepSpan - 1;
+              const fillPct = isPast
+                ? 100
+                : isCurrent
+                ? playing
+                  ? Math.round(liveSegProgress * 100)
+                  : 100
+                : 0;
+              return (
+                <button
+                  key={seg.id}
+                  type="button"
+                  aria-label={`Cümle ${mappedStart + 1}`}
+                  onClick={() => jumpTo(mappedStart)}
+                  className="flex-1 h-2 rounded-full overflow-hidden border-0 p-0 cursor-pointer transition-transform active:scale-y-125"
+                  style={{ background: theme.surface }}
+                >
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${fillPct}%`,
+                      background: isCurrent && playing && speakingLang === 'tr' ? '#10B981' : theme.accent,
+                      transition: isCurrent && playing ? 'width 80ms linear' : 'width 260ms ease',
+                    }}
+                  />
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Primary Transport Controls — Centered, Comfortable Touch Targets */}

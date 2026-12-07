@@ -39,6 +39,13 @@ export interface SpeechFinalResult {
   source: 'native-ios' | 'web-speech';
 }
 
+export interface NativeAudioStepEvent {
+  stepIndex: number;
+  totalSteps: number;
+  lang: string;
+  durationSec: number;
+}
+
 interface LiravoAudioPluginInterface {
   speakSteps(options: {
     steps: NativeSpeechStep[];
@@ -46,6 +53,11 @@ interface LiravoAudioPluginInterface {
     rate: number;
   }): Promise<{ completed: boolean }>;
   stop(): Promise<void>;
+  clearCache(): Promise<{ clearedMb: number }>;
+  addListener(
+    eventName: 'audioStepStart',
+    listenerFunc: (data: NativeAudioStepEvent) => void
+  ): Promise<PluginListenerHandle>;
 }
 
 interface LiravoHttpPluginInterface {
@@ -174,8 +186,32 @@ export async function syncNativeStatusBar(isDark: boolean): Promise<void> {
   }
 }
 
-export function triggerLightHaptic(): void {
-  if (!isNativeApp()) return;
+export async function nativeClearAudioCache(): Promise<number> {
+  if (!isNativeApp()) return 0;
+  try {
+    const res = await LiravoAudio.clearCache();
+    return Number(res?.clearedMb ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+export async function subscribeNativeAudioStep(
+  onStep: (ev: NativeAudioStepEvent) => void
+): Promise<() => void> {
+  if (!isNativeApp()) return () => undefined;
+  try {
+    const handle = await LiravoAudio.addListener('audioStepStart', (d) => onStep(d));
+    return () => {
+      handle.remove().catch(() => undefined);
+    };
+  } catch {
+    return () => undefined;
+  }
+}
+
+export function triggerLightHaptic(enabled = true): void {
+  if (!enabled || !isNativeApp()) return;
   Haptics.impact({ style: ImpactStyle.Light }).catch(() => undefined);
 }
 

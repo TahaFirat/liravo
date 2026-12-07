@@ -20,8 +20,10 @@ import {
   evaluateCoachTurn,
   getMissionConfig,
   type MissionKey,
+  type ResponseAnalysis,
   type WordConfidenceChip,
 } from '../../shared/conversationCoach.js';
+import type { CoachCadenceMode, CoachCorrectionMode } from '../../shared/appSettings.js';
 import type { SpeechFinalResult } from '../native/liravoNative.js';
 import type { StartListeningOptions } from '../hooks/useSpeech.js';
 
@@ -32,7 +34,8 @@ interface ChatTurn {
   textTr?: string;
   feedbackTr?: string;
   naturalUpgrade?: string;
-  qualityBadge?: 'Harika' | 'Doğal' | 'Kısa' | 'İpucu';
+  qualityBadge?: 'Tam Uygun' | 'Kısmen Uygun' | 'Konu Dışı' | 'Anlaşılamadı' | 'İpucu';
+  analysis?: ResponseAnalysis;
   pronScore?: number;
   wpm?: number;
   wordChips?: WordConfidenceChip[];
@@ -47,6 +50,10 @@ interface VoicePracticeScreenProps {
   isListening: boolean;
   transcript: string;
   audioLevel: number;
+  autoSendVoice?: boolean;
+  cadenceMode?: CoachCadenceMode;
+  correctionMode?: CoachCorrectionMode;
+  onToggleAutoSendVoice?: (next: boolean) => void;
   onStartListening: (options?: StartListeningOptions) => boolean;
   onStopListening: () => void;
   onCancelListening: () => void;
@@ -64,6 +71,10 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
   isListening,
   transcript,
   audioLevel,
+  autoSendVoice: autoSendProp = true,
+  cadenceMode = 'natural',
+  correctionMode = 'balanced',
+  onToggleAutoSendVoice,
   onStartListening,
   onStopListening,
   onCancelListening,
@@ -83,11 +94,18 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
   const [input, setInput] = useState('');
   const [hintOpen, setHintOpen] = useState(false);
   const [sending, setSending] = useState(false);
-  const [autoSendVoice, setAutoSendVoice] = useState(true);
+  const [autoSendVoice, setAutoSendVoice] = useState(autoSendProp);
   const [openTrIds, setOpenTrIds] = useState<Record<string, boolean>>({});
+  const [openAnalysisIds, setOpenAnalysisIds] = useState<Record<string, boolean>>({});
   const [resetNonce, setResetNonce] = useState(0);
 
+  useEffect(() => {
+    setAutoSendVoice(autoSendProp);
+  }, [autoSendProp]);
+
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesRef = useRef<ChatTurn[]>([]);
+  messagesRef.current = messages;
   const usedReplyIdsRef = useRef<string[]>([]);
   usedReplyIdsRef.current = usedReplyIds;
   const stageIndexRef = useRef<number>(0);
@@ -162,6 +180,7 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
     setInput('');
     setHintOpen(false);
 
+    const lastCoach = [...messagesRef.current].reverse().find((m) => m.role === 'partner');
     const res = evaluateCoachTurn({
       learnerText: clean,
       lang,
@@ -169,22 +188,32 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
       cefrLevel,
       articleTitle: topicMode === 'news' ? newsHeadline : undefined,
       articleCategory: activeArticle.category,
+      lastCoachText: lastCoach?.text,
       turnIndex: stageIndexRef.current,
       usedReplyIds: usedReplyIdsRef.current,
       inputMode: mode,
       speechTelemetry: telemetry,
+      cadenceMode,
+      correctionMode,
     });
 
+    const userMsgId = `u-${Date.now()}`;
     const userMsg: ChatTurn = {
-      id: `u-${Date.now()}`,
+      id: userMsgId,
       role: 'user',
       text: clean,
       qualityBadge: res.qualityBadge,
+      analysis: res.analysis,
       pronScore: res.pronScore,
       wpm: res.wpm,
       wordChips: res.wordChips,
       inputMode: mode,
     };
+
+    // Auto-open analysis panel when reply was off-topic or unintelligible so the user immediately sees WHY!
+    if (res.analysis.relevanceStatus === 'off_topic' || res.analysis.relevanceStatus === 'nonsense') {
+      setOpenAnalysisIds((prev) => ({ ...prev, [userMsgId]: true }));
+    }
 
     const aiMsg: ChatTurn = {
       id: `a-${Date.now() + 1}`,
@@ -310,7 +339,11 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
 
         <button
           type="button"
-          onClick={() => setAutoSendVoice((v) => !v)}
+          onClick={() => {
+            const next = !autoSendVoice;
+            setAutoSendVoice(next);
+            onToggleAutoSendVoice?.(next);
+          }}
           className="px-2.5 py-1 rounded-full text-[11px] font-bold border-0 cursor-pointer shrink-0 transition"
           style={{
             background: autoSendVoice ? theme.accentSoft : theme.surface,
@@ -344,10 +377,10 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
           return (
             <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} gap-1.5`}>
               <div className={`flex items-end gap-1.5 max-w-[92%] ${isUser ? 'flex-row' : 'flex-row'}`}>
-                {/* Honest Score / Quality Badge on User Turns */}
+                {/* Honest Score / Appropriateness Badge on User Turns (Tap to expand detailed 3-bar analysis!) */}
                 {isUser && (
                   <div className="flex flex-col items-end gap-0.5 shrink-0 pb-1">
-                    {typeof m.pronScore === 'number' ? (
+                    {typeof m.pronScore === 'number' && (
                       <span
                         className="f-mono text-[11px] px-1.5 py-0.5 rounded-md"
                         style={{
@@ -363,23 +396,33 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
                       >
                         %{m.pronScore}
                       </span>
-                    ) : m.qualityBadge ? (
-                      <span
-                        className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md"
+                    )}
+                    {m.qualityBadge && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenAnalysisIds((prev) => ({ ...prev, [m.id]: !prev[m.id] }))
+                        }
+                        className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md border-0 cursor-pointer"
                         style={{
                           background:
-                            m.qualityBadge === 'Harika' || m.qualityBadge === 'Doğal'
+                            m.qualityBadge === 'Tam Uygun'
                               ? 'rgba(16,185,129,0.14)'
-                              : theme.surface,
+                              : m.qualityBadge === 'Konu Dışı' || m.qualityBadge === 'Anlaşılamadı'
+                              ? 'rgba(239,68,68,0.15)'
+                              : 'rgba(245,158,11,0.16)',
                           color:
-                            m.qualityBadge === 'Harika' || m.qualityBadge === 'Doğal'
+                            m.qualityBadge === 'Tam Uygun'
                               ? '#10B981'
-                              : theme.mute,
+                              : m.qualityBadge === 'Konu Dışı' || m.qualityBadge === 'Anlaşılamadı'
+                              ? '#EF4444'
+                              : '#D97706',
                         }}
+                        title="Cevap analizini göster/gizle"
                       >
                         {m.qualityBadge}
-                      </span>
-                    ) : null}
+                      </button>
+                    )}
                     {typeof m.wpm === 'number' && m.wpm > 0 && (
                       <span className="f-mono text-[9.5px]" style={{ color: theme.mute }}>
                         {m.wpm} wpm
@@ -460,6 +503,46 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
                   )}
                 </div>
               </div>
+
+              {/* Expandable Real Answer Analysis Card on User Turns */}
+              {isUser && m.analysis && openAnalysisIds[m.id] && (
+                <div
+                  className="max-w-[92%] px-3.5 py-2.5 rounded-xl text-[12px] space-y-1.5"
+                  style={{ background: theme.surface, border: `1px solid ${theme.border}`, color: theme.ink }}
+                >
+                  <div className="flex items-center justify-between gap-3 text-[11.5px] font-bold">
+                    <span style={{ color: theme.mute }}>Cevap Analizi</span>
+                    <span className="f-mono" style={{ color: theme.accent }}>
+                      Uygunluk %{m.analysis.relevanceScore} · Doğallık %{m.analysis.naturalnessScore}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="h-1.5 rounded-full overflow-hidden" style={{ background: theme.card }}>
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${m.analysis.relevanceScore}%`,
+                          background:
+                            m.analysis.relevanceScore >= 80
+                              ? '#10B981'
+                              : m.analysis.relevanceScore >= 55
+                              ? '#F59E0B'
+                              : '#EF4444',
+                        }}
+                      />
+                    </div>
+                    <div className="h-1.5 rounded-full overflow-hidden" style={{ background: theme.card }}>
+                      <div
+                        className="h-full rounded-full"
+                        style={{ width: `${m.analysis.naturalnessScore}%`, background: theme.accent }}
+                      />
+                    </div>
+                  </div>
+                  <div className="font-medium leading-snug" style={{ color: theme.mute }}>
+                    {m.analysis.summaryTr}
+                  </div>
+                </div>
+              )}
 
               {/* Concise Turkish Coaching Feedback (ONLY when genuinely helpful) */}
               {!isUser && m.feedbackTr && (

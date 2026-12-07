@@ -1,4 +1,5 @@
 import type { CefrLevel, LangCode } from './types.js';
+import type { CoachCadenceMode, CoachCorrectionMode } from './appSettings.js';
 
 export type MissionKey = 'news' | 'cafe' | 'travel' | 'work' | 'airport' | 'free';
 
@@ -21,6 +22,17 @@ export interface SpeechTurnTelemetry {
   source?: 'native-ios' | 'web-speech';
 }
 
+export type RelevanceStatus = 'appropriate' | 'partial' | 'off_topic' | 'nonsense';
+
+export interface ResponseAnalysis {
+  relevanceStatus: RelevanceStatus;
+  relevanceLabelTr: 'Tam Uygun' | 'Kısmen Uygun' | 'Konu Dışı' | 'Anlaşılamadı';
+  relevanceScore: number; // 0..100
+  naturalnessScore: number; // 0..100
+  grammarOk: boolean;
+  summaryTr: string;
+}
+
 export interface CoachTurnRequest {
   learnerText: string;
   lang: LangCode;
@@ -28,10 +40,13 @@ export interface CoachTurnRequest {
   cefrLevel?: CefrLevel;
   articleTitle?: string;
   articleCategory?: string;
+  lastCoachText?: string;
   turnIndex: number; // 0-based learner turn count in current mission
   usedReplyIds: string[];
   inputMode: 'voice' | 'text';
   speechTelemetry?: SpeechTurnTelemetry;
+  cadenceMode?: CoachCadenceMode;
+  correctionMode?: CoachCorrectionMode;
 }
 
 export interface CoachTurnResponse {
@@ -40,7 +55,8 @@ export interface CoachTurnResponse {
   replyTr: string;
   naturalUpgrade?: string;
   feedbackTr?: string;
-  qualityBadge: 'Harika' | 'Doğal' | 'Kısa' | 'İpucu';
+  qualityBadge: 'Tam Uygun' | 'Kısmen Uygun' | 'Konu Dışı' | 'Anlaşılamadı' | 'İpucu';
+  analysis: ResponseAnalysis;
   /** ONLY set when inputMode === 'voice' with real acoustic telemetry (NEVER fake %71 on typed text!) */
   pronScore?: number;
   wpm?: number;
@@ -1290,23 +1306,240 @@ function buildTurkishSwitchReply(raw: string, lang: LangCode, usedIds: string[])
   return pickUnused(fallbackPool, usedIds);
 }
 
+function isGibberishInput(raw: string, lang: LangCode): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (lang === 'ja') {
+    const cleanJa = trimmed.replace(/[\s.!,?。、！？]/g, '');
+    return cleanJa.length === 0 || /^(\d+|(.)\1{3,})$/.test(cleanJa);
+  }
+  const lettersOnly = trimmed.toLowerCase().replace(/[^a-zäöüßáéíóúñüığüşöç]/g, '');
+  if (lettersOnly.length === 0) return true; // pure numbers or punctuation like "12345" or "???"
+  if (lettersOnly.length === 1 && lettersOnly !== 'i' && lettersOnly !== 'a') return true;
+  if (/^(.)\1{2,}$/.test(lettersOnly)) return true; // "aaaa", "xxxx"
+  if (/(asdf|qwer|zxcv|hjkl|yuio|dfgh|cvbn|jklm)/i.test(lettersOnly)) return true;
+
+  // Check if tokens are unpronounceable consonant mashes (5+ letters with zero vowels)
+  const words = trimmed
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-zäöüßáéíóúñüığüşöç]/g, ''))
+    .filter(Boolean);
+  if (words.length > 0 && words.every((w) => w.length >= 4 && !/[aeiouyäöüáéíóúıöü]/.test(w))) {
+    return true;
+  }
+  return false;
+}
+
+const MISSION_DOMAIN_HINTS: Record<MissionKey, RegExp> = {
+  news: /\b(news|headline|story|article|think|opinion|agree|disagree|world|tech|ai|economy|science|people|future|change|good|bad|important|interesting|surpris|because|believe|benefit|risk|impact|habit|daily|work|life|noticia|titular|opini[oó]n|nachrichten|meinung|ニュース|思い)\b/i,
+  cafe: /\b(coffee|latte|tea|espresso|cappuccino|americano|drink|iced|hot|warm|cold|oat|milk|almond|soy|sugar|small|medium|large|size|croissant|muffin|cake|bread|pastry|snack|eat|food|here|go|takeaway|card|cash|tap|pay|phone|please|thanks|thank|grab|like|want|menu|recommend|order|caf[eé]|leche|hielo|cruas[aá]n|tarjeta|kaffee|milch|karte|コーヒー|ラテ|クロワッサン|カード)\b/i,
+  travel: /\b(visit|vacation|holiday|work|business|trip|travel|city|town|street|walk|walking|metro|train|bus|station|museum|park|river|quarter|neighborhood|restaurant|food|dinner|lunch|bistro|rooftop|hotel|way|directions|map|local|spot|explore|days|week|thanks|viaje|vacaciones|estaci[oó]n|museo|urlaub|bahnhof|stadt|旅行|駅|美術館)\b/i,
+  work: /\b(project|work|working|worked|team|design|product|app|feature|speed|performance|test|testing|ship|launch|release|deadline|timeline|milestone|prototype|feedback|meeting|sync|client|user|users|bug|fix|focus|priority|challenge|tricky|plan|week|friday|thanks|proyecto|equipo|projekt|team|プロジェクト|チーム)\b/i,
+  airport: /\b(passport|boarding|pass|ticket|flight|fly|flying|plane|seat|window|aisle|bag|bags|baggage|luggage|suitcase|carry|backpack|check|gate|security|terminal|time|depart|board|printed|mobile|phone|london|berlin|madrid|tokyo|thanks|pasaporte|vuelo|equipaje|reisepass|flug|gep[aä]ck|パスポート|荷物|ゲート)\b/i,
+  free: /\b(day|morning|afternoon|evening|night|today|week|weekend|good|great|busy|quiet|tired|fine|relax|rest|sleep|work|study|read|book|movie|film|show|series|music|podcast|walk|run|gym|sport|coffee|friends|family|plan|hobby|enjoy|love|like|watch|listen|fun|interesting|thanks|d[ií]a|semana|tag|wochenende|今日|週末|映画|本)\b/i,
+};
+
+const GENERAL_CONVERSATIONAL_WORDS =
+  /\b(yes|yeah|yep|no|nope|maybe|sure|ok|okay|thanks|thank|please|sorry|hello|hi|hey|bye|goodbye|good|great|nice|cool|fine|actually|honestly|really|think|feel|want|like|would|could|can|because|here|there|more|less|just|only|not|also|too|very|pretty|totally|definitely|probably|agree|disagree|s[ií]|gracias|hola|ja|nein|danke|hallo|はい|いいえ|ありがとう)\b/i;
+
+function evaluateResponseAppropriateness(params: {
+  learnerText: string;
+  lang: LangCode;
+  mission: MissionKey;
+  act: DialogueAct;
+  lastCoachText?: string;
+  hasGrammarIssue: boolean;
+}): ResponseAnalysis {
+  const { learnerText, lang, mission, act, lastCoachText, hasGrammarIssue } = params;
+  const clean = learnerText.trim();
+  const wordCount = lang === 'ja' ? Math.ceil(clean.length / 2) : clean.split(/\s+/).filter(Boolean).length;
+
+  // 1. Nonsense / gibberish check
+  if (isGibberishInput(clean, lang)) {
+    return {
+      relevanceStatus: 'nonsense',
+      relevanceLabelTr: 'Anlaşılamadı',
+      relevanceScore: 15,
+      naturalnessScore: 15,
+      grammarOk: false,
+      summaryTr: 'Anlamlı bir ifade algılanamadı. Kısa ama gerçek kelimelerle yanıt vermeyi dene.',
+    };
+  }
+
+  // 2. Turkish code-switching
+  if (act === 'turkish_switch') {
+    return {
+      relevanceStatus: 'partial',
+      relevanceLabelTr: 'Kısmen Uygun',
+      relevanceScore: 55,
+      naturalnessScore: 45,
+      grammarOk: false,
+      summaryTr: 'Ne demek istediğin anlaşıldı ama Türkçe yazdın — aynı fikri hedef dilde söylemeyi dene.',
+    };
+  }
+
+  // 3. Domain / Prompt relevance check for substantive non-question answers
+  const domainMatches = MISSION_DOMAIN_HINTS[mission].test(clean);
+  const conversationalMatches = GENERAL_CONVERSATIONAL_WORDS.test(clean);
+  const promptKeywords = (lastCoachText ?? '')
+    .toLowerCase()
+    .split(/[^a-zäöüßáéíóúñü]+/)
+    .filter((w) => w.length >= 4);
+  const promptOverlap = promptKeywords.some((kw) => clean.toLowerCase().includes(kw));
+
+  // Strict off-topic detection on specific roleplay missions (cafe, airport, work, travel)
+  const isSpecificMission = mission === 'cafe' || mission === 'airport' || mission === 'work' || mission === 'travel';
+  if (
+    isSpecificMission &&
+    act === 'substantive' &&
+    !domainMatches &&
+    !promptOverlap &&
+    !conversationalMatches
+  ) {
+    const missionTopicTr: Record<MissionKey, string> = {
+      cafe: 'kafe siparişi (içecek, boyut, süt, ödeme)',
+      airport: 'havalimanı check-in (pasaport, koltuk, bagaj, kapı)',
+      work: 'iş/proje güncellemesi',
+      travel: 'şehir gezisi ve yol tarifi',
+      news: 'güncel haber konusu',
+      free: 'günlük sohbet',
+    };
+    return {
+      relevanceStatus: 'off_topic',
+      relevanceLabelTr: 'Konu Dışı',
+      relevanceScore: 28,
+      naturalnessScore: hasGrammarIssue ? 55 : 74,
+      grammarOk: !hasGrammarIssue,
+      summaryTr: `Cevabın ${missionTopicTr[mission]} akışından uzaklaştı. Son mesajla bağlantılı kısa bir yanıt ver.`,
+    };
+  }
+
+  // 4. Minimal 1-2 word reply (e.g. "Yes" / "No" / "Maybe")
+  if (act === 'minimal_agree' || act === 'minimal_disagree' || act === 'uncertain') {
+    // In cafe/airport, short replies like "Yes" or "Card" to a binary question are more acceptable than in News/Work
+    const isBinaryPrompt = Boolean(lastCoachText && /\bor\b|\bwould you\b|\bdo you\b|\banything\b/i.test(lastCoachText));
+    if (isBinaryPrompt && (mission === 'cafe' || mission === 'airport')) {
+      return {
+        relevanceStatus: 'appropriate',
+        relevanceLabelTr: 'Tam Uygun',
+        relevanceScore: 86,
+        naturalnessScore: 82,
+        grammarOk: true,
+        summaryTr: 'Soruya doğrudan ve anlaşılır yanıt verdin. İstersen tam cümleyle daha da akıcılaştırabilirsin.',
+      };
+    }
+    return {
+      relevanceStatus: 'partial',
+      relevanceLabelTr: 'Kısmen Uygun',
+      relevanceScore: 66,
+      naturalnessScore: 72,
+      grammarOk: true,
+      summaryTr: 'Soruyu doğru yönde yanıtladın ancak çok kısa kaldı — kısa bir gerekçe veya detay eklersen çok daha doğal olur.',
+    };
+  }
+
+  // 5. Relevant substantive reply or question
+  const relevanceScore = domainMatches || promptOverlap ? 96 : wordCount >= 4 ? 88 : 80;
+  const naturalnessScore = hasGrammarIssue
+    ? 68
+    : wordCount >= 7
+    ? 95
+    : wordCount >= 4
+    ? 89
+    : 82;
+
+  return {
+    relevanceStatus: 'appropriate',
+    relevanceLabelTr: 'Tam Uygun',
+    relevanceScore,
+    naturalnessScore,
+    grammarOk: !hasGrammarIssue,
+    summaryTr: hasGrammarIssue
+      ? 'Cevabın konuya tam uyuyor; küçük dilbilgisi dokunuşuyla çok daha akıcı olacak.'
+      : wordCount >= 6
+      ? 'Konuya tam uygun, açık ve doğal bir cümle kurdun.'
+      : 'Soruya uygun ve net bir yanıt verdin.',
+  };
+}
+
+/**
+ * Natural Cadence Moderator:
+ * Prevents the "interrogation loop" (ending every single AI reply with a question!).
+ * On even turns in 'natural' mode, replaces chained questions with warm human commentary
+ * so the learner can respond organically or ask their own question.
+ */
+function applyNaturalCadence(
+  candidate: CandidateReply,
+  turnIndex: number,
+  cadenceMode: CoachCadenceMode,
+  lang: LangCode
+): CandidateReply {
+  if (cadenceMode !== 'natural') return candidate;
+  // On turns 1 and 3 (every other turn), prefer a warm human reaction statement instead of firing another question!
+  if (turnIndex % 2 === 1 && candidate.reply.includes('?')) {
+    const sentences = candidate.reply
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const statements = sentences.filter((s) => !s.endsWith('?'));
+    if (statements.length >= 1) {
+      const trSentences = candidate.replyTr
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const trStatements = trSentences.filter((s) => !s.endsWith('?'));
+
+      const closingEn =
+        lang === 'es'
+          ? ' Cuéntame lo que quieras sobre eso.'
+          : lang === 'de'
+          ? ' Erzähl mir gern mehr dazu, wenn du magst.'
+          : lang === 'ja'
+          ? ' ぜひ続けて話してください。'
+          : ' Feel free to build on that or ask me anything.';
+      const closingTr = ' İstersen buradan devam edebilir ya da bana bir şey sorabilirsin.';
+
+      return {
+        ...candidate,
+        reply: `${statements.join(' ')}${closingEn}`,
+        replyTr: `${(trStatements.length ? trStatements : trSentences).join(' ')}${closingTr}`,
+      };
+    }
+  }
+  return candidate;
+}
+
 /**
  * Evaluates a learner's conversational turn with:
+ * - Honest response appropriateness & relevance analysis (detects nonsense, off-topic, minimal, grammar traps)
+ * - Natural non-interrogative cadence (no endless back-to-back questions!)
  * - Zero fake pronunciation scores on typed text
  * - Real acoustic clarity + per-word confidence chips on voice turns
  * - Strict zero-repeat reply deduplication
- * - Real question answering, minimal-reply expansion, Turkish code-switch coaching, and 35+ L1 grammar rules
  */
 export function evaluateCoachTurn(req: CoachTurnRequest): CoachTurnResponse {
   const clean = req.learnerText.trim();
   const missionCfg = getMissionConfig(req.mission);
   const totalStages = missionCfg.totalStages;
+  const cadenceMode: CoachCadenceMode = req.cadenceMode ?? 'natural';
+  const correctionMode: CoachCorrectionMode = req.correctionMode ?? 'balanced';
   const act = detectDialogueAct(clean, req.lang);
 
   // 1. Check real L1 grammar / naturalness rule match
   const matchedGrammar = L1_GRAMMAR_RULES.find((r) => r.lang === req.lang && r.pattern.test(clean));
 
-  // 2. Compute honest voice metrics ONLY when user spoke via microphone
+  // 2. Run genuine appropriateness & relevance analysis
+  const analysis = evaluateResponseAppropriateness({
+    learnerText: clean,
+    lang: req.lang,
+    mission: req.mission,
+    act,
+    lastCoachText: req.lastCoachText,
+    hasGrammarIssue: Boolean(matchedGrammar),
+  });
+
+  // 3. Compute honest voice metrics ONLY when user spoke via microphone
   let pronScore: number | undefined = undefined;
   let wpm: number | undefined = undefined;
   let wordChips: WordConfidenceChip[] | undefined = undefined;
@@ -1336,11 +1569,82 @@ export function evaluateCoachTurn(req: CoachTurnRequest): CoachTurnResponse {
     }
   }
 
-  // 3. Choose contextually accurate, non-repeating AI reply
+  // 4. Choose contextually accurate, non-repeating AI reply (handles nonsense & off-topic honestly!)
   let chosen: CandidateReply;
   let advancesStage = true;
 
-  if (act === 'turkish_switch') {
+  if (analysis.relevanceStatus === 'nonsense') {
+    advancesStage = false;
+    chosen = pickUnused(
+      [
+        {
+          id: 'err-nonsense-1',
+          reply:
+            req.lang === 'es'
+              ? 'No te entendí bien — intenta escribir o decir una frase corta.'
+              : req.lang === 'de'
+              ? 'Das habe ich leider nicht verstanden — probier es gern mit einem kurzen Satz.'
+              : req.lang === 'ja'
+              ? 'うまく聞き取れませんでした。短い文でもう一度話してみてください。'
+              : "Hmm, I couldn't quite catch that — try a short, clear phrase or tap a hint below.",
+          replyTr: 'Tam anlayamadım — kısa ve net bir ifade yazmayı dene ya da alttaki ipuçlarından yararlan.',
+          nextHints: buildMissionStarter(req.mission, req.lang, req.articleTitle).hints,
+          feedbackTr: analysis.summaryTr,
+          goalTr: 'Anlaşılır kısa bir cevap ver',
+        },
+        {
+          id: 'err-nonsense-2',
+          reply:
+            req.lang === 'en'
+              ? 'Looks like a typo slipped in! Give it one more go with a real sentence.'
+              : 'Looks like a typo slipped in — try one short sentence!',
+          replyTr: 'Ufak bir yazım hatası olmuş gibi! Gerçek bir cümleyle tekrar dene.',
+          nextHints: buildMissionStarter(req.mission, req.lang, req.articleTitle).hints,
+          feedbackTr: analysis.summaryTr,
+          goalTr: 'Tekrar dene',
+        },
+      ],
+      req.usedReplyIds
+    );
+  } else if (analysis.relevanceStatus === 'off_topic') {
+    advancesStage = false;
+    const starter = buildMissionStarter(req.mission, req.lang, req.articleTitle);
+    const redirectEn: Record<MissionKey, { reply: string; replyTr: string }> = {
+      cafe: {
+        reply: "Haha, interesting detour! Whenever you're ready for your coffee order, just let me know what drink you'd like.",
+        replyTr: 'Haha, ilginç bir sapma oldu! Kahve siparişine hazır olduğunda ne içmek istediğini söylemen yeterli.',
+      },
+      airport: {
+        reply: "Gotcha! Back to your flight check-in — let me know your seat or luggage preference whenever you're ready.",
+        replyTr: 'Anladım! Uçuş check-in işlemine dönersek, koltuk veya bagaj tercihini söyleyebilirsin.',
+      },
+      work: {
+        reply: "Good side note! Coming back to our sync, feel free to share what you've been focusing on at work lately.",
+        replyTr: 'Güzel yan not! Toplantımıza dönersek, son zamanlarda işte neye odaklandığını paylaşabilirsin.',
+      },
+      travel: {
+        reply: "Fair enough! Coming back to your city trip, let me know if you're looking for directions or local spots.",
+        replyTr: 'Anladım! Şehir gezine dönersek, yol tarifi veya yerel mekan önerisi istersen söylemen yeterli.',
+      },
+      news: {
+        reply: "Interesting thought! Bringing it back to the headline, share whatever stood out to you.",
+        replyTr: 'İlginç düşünce! Manşete dönersek, dikkatini çeken noktayı paylaşabilirsin.',
+      },
+      free: {
+        reply: "That's a fun twist — tell me a bit more about what's on your mind.",
+        replyTr: 'Eğlenceli bir dönüş — aklındakilerden biraz daha bahset.',
+      },
+    };
+    const r = redirectEn[req.mission];
+    chosen = {
+      id: `off-topic-${req.mission}-${req.turnIndex}`,
+      reply: r.reply,
+      replyTr: r.replyTr,
+      nextHints: starter.hints,
+      feedbackTr: analysis.summaryTr,
+      goalTr: starter.goalTr,
+    };
+  } else if (act === 'turkish_switch') {
     chosen = buildTurkishSwitchReply(clean, req.lang, req.usedReplyIds);
     advancesStage = false;
   } else if (act === 'question') {
@@ -1355,14 +1659,14 @@ export function evaluateCoachTurn(req: CoachTurnRequest): CoachTurnResponse {
         clean,
         req.articleTitle
       );
-      chosen = pickUnused(stageCandidates, req.usedReplyIds);
+      chosen = applyNaturalCadence(pickUnused(stageCandidates, req.usedReplyIds), req.turnIndex, cadenceMode, req.lang);
     }
   } else if (act === 'minimal_agree' || act === 'minimal_disagree' || act === 'uncertain' || act === 'greeting') {
     const minCandidates = buildMinimalReplyCandidates(act, req.mission, req.lang);
     const freshMin = minCandidates.find((c) => !req.usedReplyIds.includes(c.id));
     if (freshMin) {
       chosen = freshMin;
-      advancesStage = req.mission === 'cafe'; // in cafe "yes" advances order!
+      advancesStage = req.mission === 'cafe';
     } else {
       const stageCandidates = buildScenarioStageCandidates(
         req.mission,
@@ -1371,7 +1675,7 @@ export function evaluateCoachTurn(req: CoachTurnRequest): CoachTurnResponse {
         clean,
         req.articleTitle
       );
-      chosen = pickUnused(stageCandidates, req.usedReplyIds);
+      chosen = applyNaturalCadence(pickUnused(stageCandidates, req.usedReplyIds), req.turnIndex, cadenceMode, req.lang);
     }
   } else {
     const stageCandidates = buildScenarioStageCandidates(
@@ -1381,29 +1685,23 @@ export function evaluateCoachTurn(req: CoachTurnRequest): CoachTurnResponse {
       clean,
       req.articleTitle
     );
-    chosen = pickUnused(stageCandidates, req.usedReplyIds);
+    chosen = applyNaturalCadence(pickUnused(stageCandidates, req.usedReplyIds), req.turnIndex, cadenceMode, req.lang);
   }
 
-  // 4. Combine feedback (grammar rule wins over generic tip; keep clean when sentence is already great!)
-  const wordCount = clean.split(/\s+/).filter(Boolean).length;
-  let naturalUpgrade = matchedGrammar?.upgrade ?? chosen.naturalUpgrade;
-  let feedbackTr = matchedGrammar
-    ? `Daha doğal: “${matchedGrammar.upgrade}” — ${matchedGrammar.tipTr}`
-    : chosen.feedbackTr;
-
-  let qualityBadge: CoachTurnResponse['qualityBadge'] = 'Doğal';
-  if (matchedGrammar) {
-    qualityBadge = 'İpucu';
-  } else if (act === 'turkish_switch') {
-    qualityBadge = 'İpucu';
-  } else if (wordCount <= 2 && req.lang !== 'ja') {
-    qualityBadge = 'Kısa';
-  } else if (wordCount >= 6) {
-    qualityBadge = 'Harika';
-    if (!feedbackTr) {
-      feedbackTr = undefined; // Don't clutter great sentences with noisy correction cards!
-    }
+  // 5. Combine feedback respectfully based on correctionMode & analysis
+  const naturalUpgrade = matchedGrammar?.upgrade ?? chosen.naturalUpgrade;
+  let feedbackTr: string | undefined;
+  if (analysis.relevanceStatus === 'nonsense' || analysis.relevanceStatus === 'off_topic') {
+    feedbackTr = analysis.summaryTr;
+  } else if (matchedGrammar) {
+    feedbackTr = `Daha doğal: “${matchedGrammar.upgrade}” — ${matchedGrammar.tipTr}`;
+  } else if (correctionMode === 'balanced') {
+    feedbackTr = chosen.feedbackTr;
   }
+
+  const qualityBadge: CoachTurnResponse['qualityBadge'] = matchedGrammar
+    ? 'İpucu'
+    : analysis.relevanceLabelTr;
 
   const nextStage = advancesStage ? Math.min(totalStages, req.turnIndex + 1) : Math.min(totalStages, req.turnIndex);
   const missionCompleted = nextStage >= totalStages;
@@ -1415,6 +1713,7 @@ export function evaluateCoachTurn(req: CoachTurnRequest): CoachTurnResponse {
     naturalUpgrade,
     feedbackTr,
     qualityBadge,
+    analysis,
     pronScore,
     wpm,
     wordChips,

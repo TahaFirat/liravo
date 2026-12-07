@@ -96,15 +96,15 @@ const INFO_LOCALIZATIONS = {
   },
 };
 
-const TARGET_VERSION = '1.3.0';
+const TARGET_VERSION = '1.4.0';
 
 const VERSION_LOCALIZATIONS = {
   tr: {
     whatsNew: [
-      '• 4 Farklı Doğal Türkçe Ses (2 Erkek + 2 Kadın): Yeni nesil cihaz içi 24 kHz nöral ses motoru ile çok daha akıcı, doğal ve birbirinden tamamen farklı 4 ses seçeneği eklendi.',
-      '• Yenilenen AI Konuşma Koçu & Native iOS Transkript: Gerçek zamanlı ses tanıma, canlı ses dalgası, kelime bazlı netlik analizi, sıfır tekrarlı 6 çok turlu senaryo ve her mesajda anlık TR çeviri.',
-      '• iOS Ekran ve Çentik (Dynamic Island) Düzeni: Üst durum çubuğu çakışması ve klavye açıldığında ekran kayması tamamen giderildi.',
-      '• Kilit Ekranı Widget’ları ve Canlı Haberler: Güncel BBC/Guardian haber akışı ve hızlı kelime sözlüğü iyileştirildi.',
+      '• Kristal Netliğinde Doğal Türkçe Seslendirme: Çevrimiçi stüdyo kalitesinde 4 sade konuşma sesi (Ses 1–4) ve uçak modu için hafif Türkçe-yerel çevrimdışı ses yedeği ile okuma hataları tamamen giderildi.',
+      '• Canlı Hikâye İlerleme Çubuğu: Dinle ekranında sesle anlık senkronize akan, dokunarak cümleye atlayabileceğin gerçek zamanlı okuma çubuğu eklendi.',
+      '• Gelişmiş AI Konuşma Analizi: Art arda soru sormayan doğal sohbet akışı ve her cevabı soruya uygunluk, doğallık ve dilbilgisi yönünden denetleyen detaylı analiz kartı.',
+      '• Yenilenen Ana Sayfa & Kapsamlı Ayarlar: Haftalık 7 günlük seri takvimi, sesli Günün Kalıbı kartı, güncel haber şeridi, okuma hızı, yazı boyutu, oto-ilerletme ve önbellek temizleme ayarları.',
     ].join('\n'),
     description: [
       'Liravo, İngilizce, İspanyolca, Almanca ve Japonca dillerini günde yalnızca 15 dakikalık sakin, reklamsız ve odaklı bir akışla doğal biçimde öğrenmeni sağlar.',
@@ -124,10 +124,10 @@ const VERSION_LOCALIZATIONS = {
   },
   'en-US': {
     whatsNew: [
-      '• 4 Distinct Natural Turkish Voices (2 Male + 2 Female): Upgraded to an on-device 24 kHz multilingual neural voice engine for smooth, lifelike narration across 4 distinct voice styles.',
-      '• Rebuilt AI Speaking Coach & Native iOS Live Transcript: Real-time Apple Speech recognition with live RMS waveform, word-level acoustic clarity feedback, 6 progressive multi-turn scenarios, and instant Turkish translations.',
-      '• Rock-Solid iOS Safe-Area & Keyboard Layout: Fixed Dynamic Island/status-bar overlap and eliminated viewport shift when typing.',
-      '• Live Multi-Desk News & Widgets: Refined editorial Lock Screen widgets, Guardian/BBC news feeds, and multi-sense dictionary lookups.',
+      '• Crystal-Clear Broadcast Turkish Narration: Upgraded to studio-grade Turkish neural voices across 4 clean presets (Voice 1–4) with lightweight Turkish-native offline fallback.',
+      '• Live Synchronized Story Stepper: Replaced the static bar on the Listening screen with an interactive, audio-synced sentence progress stepper.',
+      '• Smarter AI Speaking Coach & Relevance Check: Natural conversation cadence without endless back-to-back questions, plus real answer relevance, grammar, and acoustic clarity analysis.',
+      '• Upgraded Home & Comprehensive Settings: Added 7-day weekly streak calendar, interactive Word of the Day audio card, live news strip, reading font size, default speed, auto-advance, and audio cache controls.',
     ].join('\n'),
     description: [
       'Liravo helps you acquire English, Spanish, German, and Japanese naturally in just 15 calm, ad-free minutes a day.',

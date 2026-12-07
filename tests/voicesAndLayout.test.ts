@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getVoiceProfile, normalizeVoicePreset, VOICE_PROFILES } from '../shared/voices.js';
 
-const FORBIDDEN_PERSONAL_NAMES = [
+const FORBIDDEN_VOICE_TERMS = [
   'george',
   'andrew',
   'michael',
@@ -17,25 +17,27 @@ const FORBIDDEN_PERSONAL_NAMES = [
   'elif',
   'emre',
   'zeynep',
+  'sıcak erkek',
+  'derin erkek',
+  'akıcı kadın',
+  'samimi kadın',
+  'erkek',
+  'kadın',
 ];
 
-describe('4 Distinct Nameless Voices & Safe-Area Layout Guard (v1.3.0)', () => {
-  it('exposes exactly 4 distinct voice profiles (2 Male + 2 Female) with zero personal names', () => {
+describe('4 Distinct Neutral Voices & Safe-Area Layout Guard (v1.4.0)', () => {
+  it('exposes exactly 4 distinct voice profiles with zero personal names and zero awkward labels', () => {
     expect(VOICE_PROFILES).toHaveLength(4);
 
-    const sids = new Set(VOICE_PROFILES.map((v) => v.supertonicSid));
-    expect(sids.size).toBe(4);
-
-    const males = VOICE_PROFILES.filter((v) => v.gender === 'male');
-    const females = VOICE_PROFILES.filter((v) => v.gender === 'female');
-    expect(males).toHaveLength(2);
-    expect(females).toHaveLength(2);
+    const tones = new Set(VOICE_PROFILES.map((v) => v.toneCode));
+    expect(tones.size).toBe(4);
 
     for (const profile of VOICE_PROFILES) {
-      const combined = `${profile.id} ${profile.shortLabel} ${profile.label} ${profile.subtitleTr} ${profile.previewTr}`.toLowerCase();
-      for (const banned of FORBIDDEN_PERSONAL_NAMES) {
+      const combined = `${profile.id} ${profile.shortLabel} ${profile.label} ${profile.subtitleTr}`.toLowerCase();
+      for (const banned of FORBIDDEN_VOICE_TERMS) {
         expect(combined).not.toContain(banned);
       }
+      expect(profile.label).toMatch(/^Ses [1-4]$/);
     }
   });
 
@@ -44,7 +46,7 @@ describe('4 Distinct Nameless Voices & Safe-Area Layout Guard (v1.3.0)', () => {
     expect(normalizeVoicePreset('andrew')).toBe('voice_2');
     expect(normalizeVoicePreset('michael')).toBe('voice_3');
     expect(normalizeVoicePreset('brian')).toBe('voice_4');
-    expect(getVoiceProfile('voice_3').gender).toBe('female');
+    expect(getVoiceProfile('voice_2').label).toBe('Ses 2');
     expect(getVoiceProfile('unknown').id).toBe('voice_1');
   });
 

@@ -445,206 +445,284 @@ private enum TurkishTextNormalizer {
         return out.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    /// Lightweight cleaner for native Istanbul broadcast neural voices (`tr-TR-AhmetNeural` / `tr-TR-EmelNeural`).
+    /// Keeps Turkish numbers, dates and suffixes (`2026'da`, `%25`) intact so Microsoft's native Turkish grammar handles them naturally!
+    static func normalizeForBroadcast(_ raw: String) -> String {
+        var out = raw
+            .replacingOccurrences(of: "\u{201C}", with: "\"")
+            .replacingOccurrences(of: "\u{201D}", with: "\"")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "—", with: ", ")
+            .replacingOccurrences(of: "–", with: ", ")
+            .replacingOccurrences(of: "·", with: ", ")
+
+        let lightAcronyms: [(String, String)] = [
+            ("\\bWi-?Fi\\b", "Vayfay"),
+            ("\\bPDF\\b", "Pidiyef"),
+            ("\\bAI\\b", "Eyay"),
+            ("\\bOpenAI\\b", "Opın Eyay"),
+            ("\\bChatGPT\\b", "Çet Cipiti"),
+        ]
+        for (pattern, repl) in lightAcronyms {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                let range = NSRange(out.startIndex..., in: out)
+                out = regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: repl)
+            }
+        }
+        return out.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
-// MARK: - On-Device 24 kHz Multilingual Neural TTS Engine (k2-fsa/sherpa-onnx + Supertonic-3 int8)
-// 4 Distinct Natural Voices via verified `voice.bin` sorted order (F1..F5 = 0..4, M1..M5 = 5..9):
-//   voice_1 -> sid 5 (M1: Warm Natural Male)
-//   voice_2 -> sid 6 (M2: Deep Studio Male)
-//   voice_3 -> sid 0 (F1: Clear Fluent Female)
-//   voice_4 -> sid 1 (F2: Warm Conversational Female)
-private final class SherpaSupertonicTtsEngine {
-    private static let queue = DispatchQueue(label: "com.tahafirat.liravo.supertonic3", qos: .userInitiated)
+// MARK: - Lightweight Turkish IPA Phonemizer (Offline Airplane-Mode Piper VITS Fallback Only)
+private enum OfflineTurkishPhonemizer {
+    private static let trLocale = Locale(identifier: "tr_TR")
+    private static let vowels: Set<Character> = ["a", "e", "ı", "i", "o", "ö", "u", "ü", "â", "î", "û"]
+    private static let frontVowels: Set<Character> = ["e", "i", "ö", "ü", "î", "û"]
+    private static let backVowels: Set<Character> = ["a", "ı", "o", "u", "â"]
+
+    private static func isVowel(_ ch: Character?) -> Bool {
+        guard let ch else { return false }
+        return vowels.contains(ch)
+    }
+
+    private static func isConsonant(_ ch: Character?) -> Bool {
+        guard let ch else { return false }
+        return ch.isLetter && !vowels.contains(ch)
+    }
+
+    private static func phonemizeWord(_ rawWord: String) -> String {
+        let chars = Array(rawWord.lowercased(with: trLocale))
+        if chars.isEmpty { return "" }
+        var out = ""
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
+            let prev: Character? = i > 0 ? chars[i - 1] : nil
+            let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+            let next2: Character? = i + 2 < chars.count ? chars[i + 2] : nil
+            switch ch {
+            case "'", "\u{2019}": break
+            case "a", "â": out.append("a")
+            case "e": out.append(next == nil ? "\u{025B}" : "e")
+            case "ı": out.append("\u{026F}")
+            case "i", "î": out.append(next == nil ? "\u{026A}" : "i")
+            case "o", "ô": out.append(next == nil ? "\u{0254}" : "o")
+            case "ö": out.append("\u{0153}")
+            case "u", "û": out.append(next == nil ? "\u{028A}" : "u")
+            case "ü": out.append(next == nil ? "\u{028F}" : "y")
+            case "b": out.append("b")
+            case "c": out.append("d\u{0292}")
+            case "ç": out.append("t\u{0283}")
+            case "d": out.append("d")
+            case "f": out.append("f")
+            case "g":
+                let pal = (next.map { frontVowels.contains($0) } ?? false) || (prev.map { frontVowels.contains($0) } ?? false)
+                out.append(pal ? "\u{025F}" : "\u{0261}")
+            case "ğ":
+                if prev == "e" || prev == "i" { out.append("j") } else { out.append("\u{02D0}") }
+            case "h": out.append("h")
+            case "j": out.append("\u{0292}")
+            case "k":
+                let pal = (next.map { frontVowels.contains($0) } ?? false) || (prev.map { frontVowels.contains($0) } ?? false)
+                out.append(pal ? "c" : "k")
+            case "l":
+                let vel = (next.map { backVowels.contains($0) } ?? false) || (prev.map { backVowels.contains($0) } ?? false)
+                out.append(vel ? "\u{026B}" : "l")
+            case "m": out.append("m")
+            case "n": out.append("n")
+            case "p": out.append("p")
+            case "q": out.append("k")
+            case "r": out.append((isVowel(prev) && isVowel(next)) ? "\u{027E}" : "r")
+            case "s": out.append("s")
+            case "ş": out.append("\u{0283}")
+            case "t": out.append("t")
+            case "v", "w": out.append("v")
+            case "x": out.append("ks")
+            case "y": out.append("j")
+            case "z": out.append("z")
+            default:
+                if isConsonant(next2) { break }
+            }
+            i += 1
+        }
+        return out
+    }
+
+    static func phonemizeToCodepoints(_ rawText: String, allowedCodepoints: Set<Int32>) -> [[Int32]] {
+        let normalized = TurkishTextNormalizer.normalize(rawText)
+        if normalized.isEmpty { return [] }
+        var ipa = ""
+        var word = ""
+        func flush() {
+            if !word.isEmpty {
+                ipa.append(phonemizeWord(word))
+                word = ""
+            }
+        }
+        for ch in normalized {
+            if ch.isLetter || ch == "'" || ch == "\u{2019}" {
+                word.append(ch)
+            } else {
+                flush()
+                if ch.isWhitespace {
+                    if ipa.last != " " { ipa.append(" ") }
+                } else if ",.!?:;-".contains(ch) {
+                    ipa.append(ch)
+                }
+            }
+        }
+        flush()
+        let cps = ipa.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.compactMap { scalar -> Int32? in
+            let code = Int32(scalar.value)
+            return allowedCodepoints.isEmpty || allowedCodepoints.contains(code) ? code : nil
+        }
+        return cps.isEmpty ? [] : [cps]
+    }
+}
+
+// MARK: - On-Device Turkish-Native Offline Fallback Engine (Airplane Mode Only — Piper VITS int8)
+private final class SherpaOfflineTurkishEngine {
+    private static let queue = DispatchQueue(label: "com.tahafirat.liravo.offline-tr", qos: .userInitiated)
     private static let cacheDir: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        let dir = base.appendingPathComponent("liravo_supertonic3_v1", isDirectory: true)
+        let dir = base.appendingPathComponent("liravo_offline_tr_v4", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
-    private static let maxCacheBytes: Int64 = 150 * 1024 * 1024 // 150 MB LRU cap
 
     private static let stateLock = NSLock()
     private static var inFlightCallbacks: [String: [(URL?) -> Void]] = [:]
 
     #if canImport(SherpaOnnx)
-    private static var ttsWrapper: SherpaOnnxOfflineTtsWrapper?
-    private static var initAttempted = false
+    private static var wrappers: [String: SherpaOnnxOfflineTtsWrapper] = [:]
+    private static var allowedTokens: [String: Set<Int32>] = [:]
+    private static var attemptedSlots: Set<String> = []
 
-    private static func resolveSpeakerId(for voiceKey: String) -> Int {
-        switch voiceKey.lowercased() {
-        case "voice_2", "andrew": return 6 // M2 (Deep Studio Male)
-        case "voice_3", "michael": return 0 // F1 (Clear Fluent Female)
-        case "voice_4", "brian": return 1 // F2 (Warm Conversational Female)
-        default: return 5 // M1 (Warm Natural Male)
+    private static func loadTokensSet(from tokensPath: String) -> Set<Int32> {
+        guard let content = try? String(contentsOfFile: tokensPath, encoding: .utf8) else { return [] }
+        var set = Set<Int32>()
+        for line in content.split(separator: "\n", omittingEmptySubsequences: false) {
+            guard let lastSpace = line.lastIndex(of: " ") else { continue }
+            let symbolPart = String(line[..<lastSpace])
+            if symbolPart.unicodeScalars.count == 1, let first = symbolPart.unicodeScalars.first {
+                set.insert(Int32(first.value))
+            }
         }
+        return set
     }
 
-    private static func resolveSupertonicLang(_ langCode: String) -> String {
-        switch langCode.lowercased() {
-        case "tr": return "tr"
-        case "es": return "es"
-        case "de": return "de"
-        case "ja": return "ja"
-        default: return "en"
-        }
-    }
+    private static func ensureLoaded(slot: String) -> (SherpaOnnxOfflineTtsWrapper, Set<Int32>)? {
+        if let w = wrappers[slot] { return (w, allowedTokens[slot] ?? []) }
+        if attemptedSlots.contains(slot) { return nil }
+        attemptedSlots.insert(slot)
 
-    private static func ensureLoaded() -> SherpaOnnxOfflineTtsWrapper? {
-        if let existing = ttsWrapper { return existing }
-        if initAttempted { return nil }
-        initAttempted = true
-
-        let subdir = "public/tts-supertonic3"
-        guard let dpUrl = Bundle.main.url(forResource: "duration_predictor.int8", withExtension: "onnx", subdirectory: subdir),
-              let teUrl = Bundle.main.url(forResource: "text_encoder.int8", withExtension: "onnx", subdirectory: subdir),
-              let veUrl = Bundle.main.url(forResource: "vector_estimator.int8", withExtension: "onnx", subdirectory: subdir),
-              let vocUrl = Bundle.main.url(forResource: "vocoder.int8", withExtension: "onnx", subdirectory: subdir),
-              let ttsJsonUrl = Bundle.main.url(forResource: "tts", withExtension: "json", subdirectory: subdir),
-              let indexerUrl = Bundle.main.url(forResource: "unicode_indexer", withExtension: "bin", subdirectory: subdir),
-              let voiceBinUrl = Bundle.main.url(forResource: "voice", withExtension: "bin", subdirectory: subdir) else {
+        let subdir = "public/tts-tr"
+        let onnxBase = slot == "b" ? "tr_voice_b" : "tr_voice_a"
+        let tokBase = slot == "b" ? "tr_voice_b_tokens" : "tr_voice_a_tokens"
+        guard let modelUrl = Bundle.main.url(forResource: onnxBase, withExtension: "onnx", subdirectory: subdir),
+              let tokensUrl = Bundle.main.url(forResource: tokBase, withExtension: "txt", subdirectory: subdir) else {
             return nil
         }
 
-        let supertonic = sherpaOnnxOfflineTtsSupertonicModelConfig(
-            durationPredictor: dpUrl.path,
-            textEncoder: teUrl.path,
-            vectorEstimator: veUrl.path,
-            vocoder: vocUrl.path,
-            ttsJson: ttsJsonUrl.path,
-            unicodeIndexer: indexerUrl.path,
-            voiceStyle: voiceBinUrl.path
+        let tokenSet = loadTokensSet(from: tokensUrl.path)
+        let vits = sherpaOnnxOfflineTtsVitsModelConfig(
+            model: modelUrl.path,
+            tokens: tokensUrl.path,
+            noiseScale: 0.667,
+            noiseScaleW: 0.8,
+            lengthScale: 1.0
         )
         let modelConfig = sherpaOnnxOfflineTtsModelConfig(
+            vits: vits,
             numThreads: 2,
             debug: 0,
-            provider: "cpu",
-            supertonic: supertonic
+            provider: "cpu"
         )
         var ttsConfig = sherpaOnnxOfflineTtsConfig(
             model: modelConfig,
             maxNumSentences: 1,
-            silenceScale: 0.25
+            silenceScale: 0.22
         )
         let wrapper = SherpaOnnxOfflineTtsWrapper(config: &ttsConfig)
-        ttsWrapper = wrapper
-        return wrapper
-    }
-
-    private static func pruneCacheIfNeeded() {
-        let fm = FileManager.default
-        guard let urls = try? fm.contentsOfDirectory(
-            at: cacheDir,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else { return }
-
-        var totalSize: Int64 = 0
-        var entries: [(URL, Int64, Date)] = []
-        for u in urls where u.pathExtension == "wav" {
-            if let vals = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
-                let sz = Int64(vals.fileSize ?? 0)
-                let dt = vals.contentModificationDate ?? Date.distantPast
-                totalSize += sz
-                entries.append((u, sz, dt))
-            }
-        }
-        guard totalSize > maxCacheBytes else { return }
-        entries.sort { $0.2 < $1.2 } // oldest first
-        for (u, sz, _) in entries {
-            try? fm.removeItem(at: u)
-            totalSize -= sz
-            if totalSize <= (maxCacheBytes * 3) / 4 { break }
-        }
+        wrappers[slot] = wrapper
+        allowedTokens[slot] = tokenSet
+        return (wrapper, tokenSet)
     }
     #endif
 
-    private static func cacheUrl(lang: String, sid: Int, speedBucket: Int, normalized: String) -> (String, URL) {
-        let payload = "st3_v1|\(lang)|\(sid)|\(speedBucket)|\(normalized)"
-        let digest = SHA256.hash(data: Data(payload.utf8))
-            .prefix(16)
-            .map { String(format: "%02x", $0) }
-            .joined()
-        return (digest, cacheDir.appendingPathComponent("\(digest).wav"))
+    static func clearCache() -> Int64 {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var freed: Int64 = 0
+        for u in urls {
+            if let sz = try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                freed += Int64(sz)
+            }
+            try? fm.removeItem(at: u)
+        }
+        return freed
     }
 
-    static func synthesizeWav(
-        text: String,
-        langCode: String,
-        voiceKey: String,
-        jsRate: Float,
-        completion: @escaping (URL?) -> Void
-    ) {
+    static func synthesizeWav(text: String, voiceKey: String, jsRate: Float, completion: @escaping (URL?) -> Void) {
         #if canImport(SherpaOnnx)
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if clean.isEmpty {
-            completion(nil)
-            return
-        }
+        if clean.isEmpty { completion(nil); return }
+        let slot = (voiceKey == "voice_3" || voiceKey == "voice_4") ? "b" : "a"
+        let clampedSpeed = max(0.80, min(1.22, jsRate))
+        let speedBucket = Int(round(clampedSpeed * 100.0))
+        let norm = TurkishTextNormalizer.normalize(clean)
+        let digest = SHA256.hash(data: Data("tr_off_v4|\(slot)|\(speedBucket)|\(norm)".utf8))
+            .prefix(16).map { String(format: "%02x", $0) }.joined()
+        let outUrl = cacheDir.appendingPathComponent("\(digest).wav")
 
-        let superLang = resolveSupertonicLang(langCode)
-        let sid = resolveSpeakerId(for: voiceKey)
-        let prepared = superLang == "tr" ? TurkishTextNormalizer.normalize(clean) : clean
-        // Supertonic-3 natural conversational speed calibration (1.02 baseline feels fluid in Turkish)
-        let clampedRate = max(0.75, min(1.25, jsRate))
-        let effectiveSpeed: Float = superLang == "tr"
-            ? max(0.82, min(1.30, clampedRate * 1.04))
-            : max(0.80, min(1.30, clampedRate))
-        let speedBucket = Int(round(effectiveSpeed * 100.0))
-
-        let (key, outUrl) = cacheUrl(lang: superLang, sid: sid, speedBucket: speedBucket, normalized: prepared)
         if FileManager.default.fileExists(atPath: outUrl.path),
            let attrs = try? FileManager.default.attributesOfItem(atPath: outUrl.path),
            let size = attrs[.size] as? Int, size > 1024 {
-            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: outUrl.path)
             completion(outUrl)
             return
         }
 
         stateLock.lock()
-        if var existing = inFlightCallbacks[key] {
+        if var existing = inFlightCallbacks[digest] {
             existing.append(completion)
-            inFlightCallbacks[key] = existing
+            inFlightCallbacks[digest] = existing
             stateLock.unlock()
             return
         }
-        inFlightCallbacks[key] = [completion]
+        inFlightCallbacks[digest] = [completion]
         stateLock.unlock()
 
         queue.async {
             var resolvedUrl: URL? = nil
-            if let tts = ensureLoaded() {
-                let genConfig = SherpaOnnxGenerationConfigSwift(
-                    silenceScale: 0.25,
-                    speed: effectiveSpeed,
-                    sid: sid,
-                    numSteps: 5,
-                    extra: ["lang": superLang]
-                )
-                let audio = tts.generateWithConfig(
-                    text: prepared,
-                    config: genConfig,
-                    callback: nil,
-                    arg: nil
-                )
-                if audio.n > 0 {
-                    let tmpUrl = cacheDir.appendingPathComponent("\(key).tmp.wav")
-                    try? FileManager.default.removeItem(at: tmpUrl)
-                    if audio.save(filename: tmpUrl.path) == 1 {
-                        try? FileManager.default.removeItem(at: outUrl)
-                        if (try? FileManager.default.moveItem(at: tmpUrl, to: outUrl)) != nil {
-                            resolvedUrl = outUrl
-                            pruneCacheIfNeeded()
+            if let (tts, allowed) = ensureLoaded(slot: slot) {
+                let codepoints = OfflineTurkishPhonemizer.phonemizeToCodepoints(clean, allowedCodepoints: allowed)
+                if !codepoints.isEmpty {
+                    let genConfig = SherpaOnnxGenerationConfigSwift(
+                        silenceScale: 0.22,
+                        speed: clampedSpeed,
+                        sid: 0,
+                        phonemeCodepoints: codepoints
+                    )
+                    let audio = tts.generateWithConfig(text: "", config: genConfig, callback: nil, arg: nil)
+                    if audio.n > 0 {
+                        let tmpUrl = cacheDir.appendingPathComponent("\(digest).tmp.wav")
+                        try? FileManager.default.removeItem(at: tmpUrl)
+                        if audio.save(filename: tmpUrl.path) == 1 {
+                            try? FileManager.default.removeItem(at: outUrl)
+                            if (try? FileManager.default.moveItem(at: tmpUrl, to: outUrl)) != nil {
+                                resolvedUrl = outUrl
+                            }
                         }
                     }
                 }
             }
-
             stateLock.lock()
-            let callbacks = inFlightCallbacks.removeValue(forKey: key) ?? []
+            let callbacks = inFlightCallbacks.removeValue(forKey: digest) ?? []
             stateLock.unlock()
-            for cb in callbacks {
-                cb(resolvedUrl)
-            }
+            for cb in callbacks { cb(resolvedUrl) }
         }
         #else
         completion(nil)
@@ -652,7 +730,7 @@ private final class SherpaSupertonicTtsEngine {
     }
 }
 
-// MARK: - Microsoft Edge Neural TTS Client (4 Distinct Profiles: 2 Male + 2 Female + Disk Cache)
+// MARK: - Microsoft Edge Neural TTS Client (Primary Studio Broadcast Voices + Auto-Retry + Dedup + Disk Cache)
 private final class EdgeNeuralTtsClient: NSObject {
     private static let trustedToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
     private static let edgeCopyright = "Copyright (C) Microsoft Corporation. All rights reserved."
@@ -660,10 +738,26 @@ private final class EdgeNeuralTtsClient: NSObject {
 
     private static let cacheDir: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        let dir = base.appendingPathComponent("liravo_tts_v3", isDirectory: true)
+        let dir = base.appendingPathComponent("liravo_tts_v4", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
+
+    private static let dedupLock = NSLock()
+    private static var inFlight: [String: [(URL?) -> Void]] = [:]
+
+    static func clearCache() -> Int64 {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var freed: Int64 = 0
+        for u in urls {
+            if let sz = try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                freed += Int64(sz)
+            }
+            try? fm.removeItem(at: u)
+        }
+        return freed
+    }
 
     private static func swapHalves(_ v: UInt32) -> UInt32 { (v << 16) | (v >> 16) }
 
@@ -748,7 +842,12 @@ private final class EdgeNeuralTtsClient: NSObject {
             .replacingOccurrences(of: "'", with: "&apos;")
     }
 
-    static func resolveNeuralVoice(langCode: String, voiceKey: String) -> (voice: String, locale: String, pitch: String) {
+    /// 4 clean distinct tones aligned with UI (`Ses 1..Ses 4`):
+    ///   voice_1 (Klasik): tr-TR-AhmetNeural (+0Hz) / en-GB-RyanNeural
+    ///   voice_2 (Berrak): tr-TR-EmelNeural  (+0Hz) / en-US-AriaNeural
+    ///   voice_3 (Derin):  tr-TR-AhmetNeural (-5Hz, -4%) / en-US-AndrewNeural
+    ///   voice_4 (Sakin):  tr-TR-EmelNeural  (-4Hz, -3%) / en-GB-SoniaNeural
+    static func resolveNeuralVoice(langCode: String, voiceKey: String) -> (voice: String, locale: String, pitch: String, rateOffset: Int) {
         let vk = voiceKey.lowercased()
         let isVoice2 = (vk == "voice_2" || vk == "andrew")
         let isVoice3 = (vk == "voice_3" || vk == "michael")
@@ -756,35 +855,37 @@ private final class EdgeNeuralTtsClient: NSObject {
 
         switch langCode.lowercased() {
         case "tr":
-            if isVoice3 { return ("tr-TR-EmelNeural", "tr-TR", "+0Hz") }
-            if isVoice4 { return ("tr-TR-EmelNeural", "tr-TR", "-3Hz") }
-            if isVoice2 { return ("tr-TR-AhmetNeural", "tr-TR", "-4Hz") }
-            return ("tr-TR-AhmetNeural", "tr-TR", "+0Hz")
+            if isVoice2 { return ("tr-TR-EmelNeural", "tr-TR", "+0Hz", 0) }
+            if isVoice3 { return ("tr-TR-AhmetNeural", "tr-TR", "-5Hz", -4) }
+            if isVoice4 { return ("tr-TR-EmelNeural", "tr-TR", "-4Hz", -3) }
+            return ("tr-TR-AhmetNeural", "tr-TR", "+0Hz", 0)
         case "es":
-            if isVoice3 { return ("es-ES-ElviraNeural", "es-ES", "+0Hz") }
-            if isVoice4 { return ("es-MX-DaliaNeural", "es-MX", "+0Hz") }
-            if isVoice2 { return ("es-MX-JorgeNeural", "es-MX", "+0Hz") }
-            return ("es-ES-AlvaroNeural", "es-ES", "+0Hz")
+            if isVoice2 { return ("es-ES-ElviraNeural", "es-ES", "+0Hz", 0) }
+            if isVoice3 { return ("es-MX-JorgeNeural", "es-MX", "+0Hz", 0) }
+            if isVoice4 { return ("es-MX-DaliaNeural", "es-MX", "+0Hz", 0) }
+            return ("es-ES-AlvaroNeural", "es-ES", "+0Hz", 0)
         case "de":
-            if isVoice3 { return ("de-DE-KatjaNeural", "de-DE", "+0Hz") }
-            if isVoice4 { return ("de-DE-AmalaNeural", "de-DE", "+0Hz") }
-            if isVoice2 { return ("de-DE-KillianNeural", "de-DE", "+0Hz") }
-            return ("de-DE-ConradNeural", "de-DE", "+0Hz")
+            if isVoice2 { return ("de-DE-KatjaNeural", "de-DE", "+0Hz", 0) }
+            if isVoice3 { return ("de-DE-KillianNeural", "de-DE", "+0Hz", 0) }
+            if isVoice4 { return ("de-DE-AmalaNeural", "de-DE", "+0Hz", 0) }
+            return ("de-DE-ConradNeural", "de-DE", "+0Hz", 0)
         case "ja":
-            if isVoice3 || isVoice4 { return ("ja-JP-NanamiNeural", "ja-JP", isVoice4 ? "-2Hz" : "+0Hz") }
-            return ("ja-JP-KeitaNeural", "ja-JP", isVoice2 ? "-2Hz" : "+0Hz")
+            if isVoice2 { return ("ja-JP-NanamiNeural", "ja-JP", "+0Hz", 0) }
+            if isVoice3 { return ("ja-JP-KeitaNeural", "ja-JP", "-3Hz", -2) }
+            if isVoice4 { return ("ja-JP-NanamiNeural", "ja-JP", "-3Hz", -2) }
+            return ("ja-JP-KeitaNeural", "ja-JP", "+0Hz", 0)
         default:
-            if isVoice3 { return ("en-US-AriaNeural", "en-US", "+0Hz") }
-            if isVoice4 { return ("en-GB-SoniaNeural", "en-GB", "+0Hz") }
-            if isVoice2 { return ("en-US-AndrewNeural", "en-US", "+0Hz") }
-            return ("en-GB-RyanNeural", "en-GB", "+0Hz")
+            if isVoice2 { return ("en-US-AriaNeural", "en-US", "+0Hz", 0) }
+            if isVoice3 { return ("en-US-AndrewNeural", "en-US", "+0Hz", 0) }
+            if isVoice4 { return ("en-GB-SoniaNeural", "en-GB", "+0Hz", 0) }
+            return ("en-GB-RyanNeural", "en-GB", "+0Hz", 0)
         }
     }
 
-    static func cacheFileUrl(text: String, voice: String, ratePct: Int, pitch: String) -> URL {
+    static func cacheFileUrl(text: String, voice: String, ratePct: Int, pitch: String) -> (String, URL) {
         let key = "\(voice)|\(ratePct)|\(pitch)|\(text)"
         let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-        return cacheDir.appendingPathComponent("\(digest).mp3")
+        return (digest, cacheDir.appendingPathComponent("\(digest).mp3"))
     }
 
     private final class SynthesisState: @unchecked Sendable {
@@ -794,13 +895,17 @@ private final class EdgeNeuralTtsClient: NSObject {
     }
 
     static func synthesizeMp3(text: String, langCode: String, voiceKey: String, jsRate: Float, completion: @escaping (URL?) -> Void) {
-        let cleanText = langCode.lowercased() == "tr" ? TurkishTextNormalizer.normalize(text) : text
-        let (voiceName, locale, pitch) = resolveNeuralVoice(langCode: langCode, voiceKey: voiceKey)
+        let cleanText = langCode.lowercased() == "tr"
+            ? TurkishTextNormalizer.normalizeForBroadcast(text)
+            : text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanText.isEmpty { completion(nil); return }
+
+        let (voiceName, locale, pitch, rateOffset) = resolveNeuralVoice(langCode: langCode, voiceKey: voiceKey)
         let clamped = max(0.75, min(1.25, jsRate))
-        let ratePct = Int(round((clamped - 1.0) * 100.0))
+        let ratePct = max(-25, min(25, Int(round((clamped - 1.0) * 100.0)) + rateOffset))
         let rateStr = ratePct >= 0 ? "+\(ratePct)%" : "\(ratePct)%"
 
-        let cachedUrl = cacheFileUrl(text: cleanText, voice: voiceName, ratePct: ratePct, pitch: pitch)
+        let (cacheKey, cachedUrl) = cacheFileUrl(text: cleanText, voice: voiceName, ratePct: ratePct, pitch: pitch)
         if FileManager.default.fileExists(atPath: cachedUrl.path),
            let attrs = try? FileManager.default.attributesOfItem(atPath: cachedUrl.path),
            let size = attrs[.size] as? Int, size > 512 {
@@ -808,6 +913,45 @@ private final class EdgeNeuralTtsClient: NSObject {
             return
         }
 
+        dedupLock.lock()
+        if var list = inFlight[cacheKey] {
+            list.append(completion)
+            inFlight[cacheKey] = list
+            dedupLock.unlock()
+            return
+        }
+        inFlight[cacheKey] = [completion]
+        dedupLock.unlock()
+
+        func resolveAll(_ url: URL?) {
+            dedupLock.lock()
+            let callbacks = inFlight.removeValue(forKey: cacheKey) ?? []
+            dedupLock.unlock()
+            for cb in callbacks { cb(url) }
+        }
+
+        attemptWebSocket(
+            cleanText: cleanText,
+            voiceName: voiceName,
+            locale: locale,
+            pitch: pitch,
+            rateStr: rateStr,
+            cachedUrl: cachedUrl,
+            retriesLeft: 1,
+            completion: resolveAll
+        )
+    }
+
+    private static func attemptWebSocket(
+        cleanText: String,
+        voiceName: String,
+        locale: String,
+        pitch: String,
+        rateStr: String,
+        cachedUrl: URL,
+        retriesLeft: Int,
+        completion: @escaping (URL?) -> Void
+    ) {
         let connId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let reqId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let gec = makeSecMsGecV2()
@@ -817,7 +961,7 @@ private final class EdgeNeuralTtsClient: NSObject {
             return
         }
 
-        var request = URLRequest(url: url, timeoutInterval: 6.5)
+        var request = URLRequest(url: url, timeoutInterval: 8.5)
         request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0", forHTTPHeaderField: "User-Agent")
         request.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
 
@@ -844,10 +988,25 @@ private final class EdgeNeuralTtsClient: NSObject {
             state.lock.unlock()
             ws.cancel(with: .normalClosure, reason: nil)
             session.invalidateAndCancel()
-            completion(outUrl)
+            if outUrl == nil && retriesLeft > 0 {
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.25) {
+                    attemptWebSocket(
+                        cleanText: cleanText,
+                        voiceName: voiceName,
+                        locale: locale,
+                        pitch: pitch,
+                        rateStr: rateStr,
+                        cachedUrl: cachedUrl,
+                        retriesLeft: retriesLeft - 1,
+                        completion: completion
+                    )
+                }
+            } else {
+                completion(outUrl)
+            }
         }
 
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 6.5) {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 8.5) {
             finish(nil)
         }
 
@@ -921,7 +1080,7 @@ private final class EdgeNeuralTtsClient: NSObject {
     }
 }
 
-// MARK: - Liravo Native Audio Plugin (4 Distinct 24 kHz Voices + Background Audio + Zero Double-Speed)
+// MARK: - Liravo Native Audio Plugin (Broadcast Neural Primary + Offline Turkish Piper + Step Events)
 @objc(LiravoAudioPlugin)
 public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     public let identifier = "LiravoAudioPlugin"
@@ -929,6 +1088,7 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "speakSteps", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearCache", returnType: CAPPluginReturnPromise),
     ]
 
     private var audioPlayer: AVAudioPlayer?
@@ -950,6 +1110,17 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
         }
     }
 
+    @objc func clearCache(_ call: CAPPluginCall) {
+        DispatchQueue.global(qos: .utility).async {
+            let b1 = EdgeNeuralTtsClient.clearCache()
+            let b2 = SherpaOfflineTurkishEngine.clearCache()
+            let mb = Double(b1 + b2) / (1024.0 * 1024.0)
+            DispatchQueue.main.async {
+                call.resolve(["clearedMb": (mb * 10.0).rounded() / 10.0])
+            }
+        }
+    }
+
     private func forceStopFromCoordinator() {
         sessionToken += 1
         stopInternalPlayers()
@@ -961,7 +1132,7 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
 
     private func pickOfflineFallbackVoice(langCode: String, voiceKey: String) -> (AVSpeechSynthesisVoice?, Float) {
         let vk = voiceKey.lowercased()
-        let wantsFemale = (vk == "voice_3" || vk == "voice_4" || vk == "michael" || vk == "brian")
+        let wantsAlt = (vk == "voice_2" || vk == "voice_4" || vk == "andrew" || vk == "brian")
         let prefix: String
         switch langCode.lowercased() {
         case "tr": prefix = "tr-TR"
@@ -978,9 +1149,9 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
 
         let preferred: [String]
         if langCode.lowercased() == "tr" {
-            preferred = wantsFemale ? ["Yelda"] : ["Cem"]
+            preferred = wantsAlt ? ["Yelda"] : ["Cem"]
         } else {
-            preferred = wantsFemale
+            preferred = wantsAlt
                 ? ["Samantha", "Martha", "Serena", "Ava", "Zoe", "Allison"]
                 : ["Daniel", "Arthur", "Oliver", "Evan", "Aaron", "Nathan"]
         }
@@ -1045,6 +1216,8 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
             let text = (step["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty {
                 let lang = (step["lang"] as? String) ?? "en"
+                let stepIdx = self.currentStepIndex
+                let totalSteps = self.activeSteps.count
                 self.currentPauseMs = (step["pauseAfterMs"] as? NSNumber)?.doubleValue ?? 0
 
                 // Pre-fetch next step in parallel while current step synthesizes/plays
@@ -1053,21 +1226,12 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
                     let nextText = (nextStep["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     let nextLang = (nextStep["lang"] as? String) ?? "en"
                     if !nextText.isEmpty {
-                        if nextLang.lowercased() == "tr" {
-                            SherpaSupertonicTtsEngine.synthesizeWav(
-                                text: nextText,
-                                langCode: nextLang,
-                                voiceKey: self.activeVoiceKey,
-                                jsRate: self.activeJsRate
-                            ) { _ in }
-                        } else {
-                            EdgeNeuralTtsClient.synthesizeMp3(
-                                text: nextText,
-                                langCode: nextLang,
-                                voiceKey: self.activeVoiceKey,
-                                jsRate: self.activeJsRate
-                            ) { _ in }
-                        }
+                        EdgeNeuralTtsClient.synthesizeMp3(
+                            text: nextText,
+                            langCode: nextLang,
+                            voiceKey: self.activeVoiceKey,
+                            jsRate: self.activeJsRate
+                        ) { _ in }
                     }
                 }
 
@@ -1077,67 +1241,58 @@ public class LiravoAudioPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
                         if let audioUrl = audioUrl, let player = try? AVAudioPlayer(contentsOf: audioUrl) {
                             self.audioPlayer = player
                             player.delegate = self
-                            // Speed is ALREADY applied natively by Supertonic-3 / Edge SSML (no double-scaling!)
                             player.enableRate = false
                             player.prepareToPlay()
                             if player.play() {
+                                self.notifyListeners("audioStepStart", data: [
+                                    "stepIndex": stepIdx,
+                                    "totalSteps": totalSteps,
+                                    "lang": lang,
+                                    "durationSec": max(0.4, player.duration),
+                                ])
                                 return
                             }
                         }
                         // Last-resort offline fallback: AVSpeechSynthesizer (natural pitch 1.0)
                         let (voice, pitch) = self.pickOfflineFallbackVoice(langCode: lang, voiceKey: self.activeVoiceKey)
-                        let speechText = lang.lowercased() == "tr" ? TurkishTextNormalizer.normalize(text) : text
+                        let speechText = lang.lowercased() == "tr" ? TurkishTextNormalizer.normalizeForBroadcast(text) : text
                         let utterance = AVSpeechUtterance(string: speechText)
                         utterance.voice = voice
                         let clamped = max(0.75, min(1.25, self.activeJsRate))
                         utterance.rate = max(0.38, min(0.58, AVSpeechUtteranceDefaultSpeechRate * (0.88 + (clamped - 0.75) * 0.42)))
                         utterance.pitchMultiplier = pitch
                         utterance.postUtteranceDelay = min(0.6, max(0.0, self.currentPauseMs / 1000.0))
+                        let estSec = max(1.2, Double(speechText.count) / 14.0)
+                        self.notifyListeners("audioStepStart", data: [
+                            "stepIndex": stepIdx,
+                            "totalSteps": totalSteps,
+                            "lang": lang,
+                            "durationSec": estSec,
+                        ])
                         self.fallbackSynth.speak(utterance)
                     }
                 }
 
-                if lang.lowercased() == "tr" {
-                    // Primary Turkish: 100% On-Device 24 kHz Supertonic-3 (4 distinct natural male & female voices)
-                    SherpaSupertonicTtsEngine.synthesizeWav(
-                        text: text,
-                        langCode: "tr",
-                        voiceKey: self.activeVoiceKey,
-                        jsRate: self.activeJsRate
-                    ) { wavUrl in
-                        if let wavUrl = wavUrl {
+                // Primary for ALL languages (including Turkish!): Studio Broadcast Neural TTS (tr-TR-AhmetNeural / tr-TR-EmelNeural)
+                // Offline fallback for Turkish: Turkish-native Piper VITS int8 -> AVSpeechSynthesizer
+                EdgeNeuralTtsClient.synthesizeMp3(
+                    text: text,
+                    langCode: lang,
+                    voiceKey: self.activeVoiceKey,
+                    jsRate: self.activeJsRate
+                ) { mp3Url in
+                    if let mp3Url = mp3Url {
+                        playOrFallback(mp3Url)
+                    } else if lang.lowercased() == "tr" {
+                        SherpaOfflineTurkishEngine.synthesizeWav(
+                            text: text,
+                            voiceKey: self.activeVoiceKey,
+                            jsRate: self.activeJsRate
+                        ) { wavUrl in
                             playOrFallback(wavUrl)
-                        } else {
-                            EdgeNeuralTtsClient.synthesizeMp3(
-                                text: text,
-                                langCode: "tr",
-                                voiceKey: self.activeVoiceKey,
-                                jsRate: self.activeJsRate
-                            ) { mp3Url in
-                                playOrFallback(mp3Url)
-                            }
                         }
-                    }
-                } else {
-                    // Foreign Languages: Edge Neural online (4 voices) -> On-Device Supertonic-3 24 kHz offline -> AVSpeech
-                    EdgeNeuralTtsClient.synthesizeMp3(
-                        text: text,
-                        langCode: lang,
-                        voiceKey: self.activeVoiceKey,
-                        jsRate: self.activeJsRate
-                    ) { mp3Url in
-                        if let mp3Url = mp3Url {
-                            playOrFallback(mp3Url)
-                        } else {
-                            SherpaSupertonicTtsEngine.synthesizeWav(
-                                text: text,
-                                langCode: lang,
-                                voiceKey: self.activeVoiceKey,
-                                jsRate: self.activeJsRate
-                            ) { wavUrl in
-                                playOrFallback(wavUrl)
-                            }
-                        }
+                    } else {
+                        playOrFallback(nil)
                     }
                 }
                 return

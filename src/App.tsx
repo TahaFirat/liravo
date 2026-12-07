@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { SlidersHorizontal, Volume2, X } from 'lucide-react';
+import { SlidersHorizontal, Trash2, Volume2, X } from 'lucide-react';
 import type {
   AppBootstrapState,
   CefrLevel,
@@ -16,11 +16,20 @@ import {
   fetchLiveRssNewsNative,
   importCustomTextSmart,
   isNativeApp,
+  nativeClearAudioCache,
   syncNativeStatusBar,
 } from './native/liravoNative.js';
 import { useSpeech } from './hooks/useSpeech.js';
 import { useNaturalAudio, type VoicePreset } from './hooks/useNaturalAudio.js';
 import { getVoiceProfile, normalizeVoicePreset, VOICE_PROFILES } from '../shared/voices.js';
+import {
+  CEFR_OPTIONS,
+  DAILY_GOAL_OPTIONS,
+  loadAppSettings,
+  saveAppSettings,
+  SPEED_OPTIONS,
+  type AppSettings,
+} from '../shared/appSettings.js';
 import { LiquidGlassNavbar, type CleanTabId } from './components/LiquidGlassNavbar.js';
 import { SarmalLogo } from './components/SarmalLogo.js';
 import { Toast } from './components/Toast.js';
@@ -79,6 +88,7 @@ export function App() {
       return 'voice_1';
     }
   });
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
   const [activeTab, setActiveTab] = useState<CleanTabId>(0);
   const [sleepView, setSleepView] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -494,6 +504,24 @@ export function App() {
     showToast(label);
   };
 
+  const updateAppSetting = useCallback(
+    <K extends keyof AppSettings>(key: K, value: AppSettings[K], toastText?: string) => {
+      setAppSettings((prev) => {
+        const next = { ...prev, [key]: value };
+        saveAppSettings(next);
+        return next;
+      });
+      if (toastText) showToast(toastText);
+    },
+    [showToast]
+  );
+
+  const handleClearAudioCache = async () => {
+    audio.stop();
+    const clearedMb = await nativeClearAudioCache();
+    showToast(clearedMb > 0 ? `${clearedMb} MB ses önbelleği temizlendi` : 'Ses önbelleği temizlendi');
+  };
+
   const handleCloseSettings = () => {
     audio.stop();
     setSettingsOpen(false);
@@ -630,11 +658,14 @@ export function App() {
             {activeTab === 0 && (
               <LandingScreen
                 theme={activeTheme}
+                lang={lang}
                 podcasts={allPodcasts}
                 todayMinutes={todayMinutes}
                 dailyGoalMinutes={dailyGoalMinutes}
                 streakDays={streakDays}
+                weeklyDaysDone={data.user.weeklyDaysDone}
                 savedWordCount={data.vault.length}
+                dueReviewCount={data.vault.filter((v) => v.retrievability < 85).length}
                 documentCount={totalDocumentsCount}
                 currentCefr={data.user.currentCefr}
                 doneListen={data.user.strands.inputMinutes >= 5}
@@ -644,6 +675,10 @@ export function App() {
                 onChangeDailyGoal={handleChangeDailyGoal}
                 onChangeCefr={handleChangeCefr}
                 onStartPodcast={handleStartPodcast}
+                onPlayPhrase={(text) => {
+                  audio.playClip(text, lang, appSettings.defaultRate);
+                }}
+                onSavePhrase={handleSavePhrase}
                 onOpenExplore={() => setActiveTab(1)}
                 onOpenSpeak={() => {
                   audio.stop();
@@ -684,6 +719,10 @@ export function App() {
                 sleepDarkMode={sleepView}
                 loadingAudio={audio.loadingAudio}
                 ambientOn={audio.ambientOn}
+                fontScale={appSettings.fontScale}
+                autoAdvance={appSettings.autoAdvance}
+                showTranslations={appSettings.showTranslations}
+                defaultRate={appSettings.defaultRate}
                 onBackHome={() => {
                   setSleepView(false);
                   setActiveTab(0);
@@ -712,6 +751,10 @@ export function App() {
                 isListening={speechMic.isListening}
                 transcript={speechMic.transcript}
                 audioLevel={speechMic.audioLevel}
+                autoSendVoice={appSettings.autoSendVoice}
+                cadenceMode={appSettings.coachCadence}
+                correctionMode={appSettings.coachCorrection}
+                onToggleAutoSendVoice={(next) => updateAppSetting('autoSendVoice', next)}
                 onStartListening={speechMic.startListening}
                 onStopListening={speechMic.stopListening}
                 onCancelListening={speechMic.cancelListening}
@@ -795,8 +838,8 @@ export function App() {
             </div>
 
             <div className="space-y-2">
-              <div className="text-[12.5px] font-bold" style={{ color: activeTheme.mute }}>
-                Ses
+              <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
+                Konuşma Sesi
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {VOICE_PROFILES.map((v) => {
@@ -805,7 +848,7 @@ export function App() {
                     <button
                       key={v.id}
                       type="button"
-                      onClick={() => handlePreviewVoice(v.id, v.label)}
+                      onClick={() => handlePreviewVoice(v.id, `${v.label} · ${v.subtitleTr}`)}
                       className="px-3.5 py-2.5 rounded-2xl text-left border-0 cursor-pointer transition flex items-center justify-between gap-2"
                       style={{
                         background: active ? activeTheme.ink : activeTheme.surface,
@@ -823,9 +866,167 @@ export function App() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <div className="text-[12.5px] font-bold" style={{ color: activeTheme.mute }}>
-                Dil
+            {/* Okuma & Dinleme Ayarları (LingQ / Readle / Beelinguapp standard) */}
+            <div className="space-y-2.5 pt-2" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
+              <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
+                Okuma & Dinleme
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[12px] font-semibold" style={{ color: activeTheme.mute }}>
+                  Varsayılan Okuma Hızı
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {SPEED_OPTIONS.map((sp) => {
+                    const active = Math.abs(appSettings.defaultRate - sp.value) < 0.03;
+                    return (
+                      <button
+                        key={sp.label}
+                        type="button"
+                        onClick={() => updateAppSetting('defaultRate', sp.value, `Hız: ${sp.label}`)}
+                        className="py-2 rounded-xl f-mono text-[12.5px] border-0 cursor-pointer transition"
+                        style={{
+                          background: active ? activeTheme.ink : activeTheme.surface,
+                          color: active ? activeTheme.bg : activeTheme.ink,
+                        }}
+                      >
+                        {sp.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[12px] font-semibold" style={{ color: activeTheme.mute }}>
+                  Yazı Boyutu
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: 'sm', label: 'Küçük' },
+                      { id: 'md', label: 'Normal' },
+                      { id: 'lg', label: 'Büyük' },
+                    ] as const
+                  ).map((fs) => {
+                    const active = appSettings.fontScale === fs.id;
+                    return (
+                      <button
+                        key={fs.id}
+                        type="button"
+                        onClick={() => updateAppSetting('fontScale', fs.id)}
+                        className="py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
+                        style={{
+                          background: active ? activeTheme.ink : activeTheme.surface,
+                          color: active ? activeTheme.bg : activeTheme.ink,
+                        }}
+                      >
+                        {fs.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateAppSetting('autoAdvance', !appSettings.autoAdvance)}
+                  className="px-3 py-2.5 rounded-xl text-left border-0 cursor-pointer flex items-center justify-between gap-2"
+                  style={{ background: activeTheme.surface, color: activeTheme.ink }}
+                >
+                  <span className="text-[12px] font-bold">Oto İlerlet</span>
+                  <span
+                    className="text-[11px] font-extrabold px-2 py-0.5 rounded-full"
+                    style={{
+                      background: appSettings.autoAdvance ? activeTheme.accent : activeTheme.card,
+                      color: appSettings.autoAdvance ? activeTheme.accentInk : activeTheme.mute,
+                    }}
+                  >
+                    {appSettings.autoAdvance ? 'Açık' : 'Kapalı'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateAppSetting('showTranslations', !appSettings.showTranslations)}
+                  className="px-3 py-2.5 rounded-xl text-left border-0 cursor-pointer flex items-center justify-between gap-2"
+                  style={{ background: activeTheme.surface, color: activeTheme.ink }}
+                >
+                  <span className="text-[12px] font-bold">TR Çeviri</span>
+                  <span
+                    className="text-[11px] font-extrabold px-2 py-0.5 rounded-full"
+                    style={{
+                      background: appSettings.showTranslations ? activeTheme.accent : activeTheme.card,
+                      color: appSettings.showTranslations ? activeTheme.accentInk : activeTheme.mute,
+                    }}
+                  >
+                    {appSettings.showTranslations ? 'Açık' : 'Kapalı'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Konuşma Koçu Ayarları (Langua / Speak / Praktika standard) */}
+            <div className="space-y-2.5 pt-2" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
+              <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
+                Konuşma Koçu
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => updateAppSetting('coachCadence', 'natural', 'Doğal sohbet akışı')}
+                  className="py-2 rounded-xl text-[12px] font-bold border-0 cursor-pointer transition"
+                  style={{
+                    background: appSettings.coachCadence === 'natural' ? activeTheme.ink : activeTheme.surface,
+                    color: appSettings.coachCadence === 'natural' ? activeTheme.bg : activeTheme.ink,
+                  }}
+                >
+                  Doğal (Az Soru)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateAppSetting('coachCadence', 'guided', 'Rehberli sohbet akışı')}
+                  className="py-2 rounded-xl text-[12px] font-bold border-0 cursor-pointer transition"
+                  style={{
+                    background: appSettings.coachCadence === 'guided' ? activeTheme.ink : activeTheme.surface,
+                    color: appSettings.coachCadence === 'guided' ? activeTheme.bg : activeTheme.ink,
+                  }}
+                >
+                  Rehberli
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => updateAppSetting('autoSendVoice', true)}
+                  className="py-2 rounded-xl text-[12px] font-bold border-0 cursor-pointer transition"
+                  style={{
+                    background: appSettings.autoSendVoice ? activeTheme.accent : activeTheme.surface,
+                    color: appSettings.autoSendVoice ? activeTheme.accentInk : activeTheme.ink,
+                  }}
+                >
+                  Mikrofon: Oto Gönder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateAppSetting('autoSendVoice', false)}
+                  className="py-2 rounded-xl text-[12px] font-bold border-0 cursor-pointer transition"
+                  style={{
+                    background: !appSettings.autoSendVoice ? activeTheme.accent : activeTheme.surface,
+                    color: !appSettings.autoSendVoice ? activeTheme.accentInk : activeTheme.ink,
+                  }}
+                >
+                  Önce Kontrol Et
+                </button>
+              </div>
+            </div>
+
+            {/* Öğrenme & Hedef */}
+            <div className="space-y-2.5 pt-2" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
+              <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
+                Dil, Seviye & Hedef
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {LANG_KEYS.map((lk) => {
@@ -835,7 +1036,7 @@ export function App() {
                       key={lk}
                       type="button"
                       onClick={() => handleSelectLang(lk)}
-                      className="py-2 rounded-xl text-[13px] font-bold border-0 cursor-pointer transition"
+                      className="py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
                       style={{
                         background: active ? activeTheme.accent : activeTheme.surface,
                         color: active ? activeTheme.accentInk : activeTheme.ink,
@@ -846,11 +1047,52 @@ export function App() {
                   );
                 })}
               </div>
+
+              <div className="grid grid-cols-4 gap-1.5">
+                {CEFR_OPTIONS.map((lvl) => {
+                  const active = data.user.currentCefr === lvl;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => handleChangeCefr(lvl)}
+                      className="py-1.5 rounded-xl f-mono text-[12.5px] border-0 cursor-pointer transition"
+                      style={{
+                        background: active ? activeTheme.ink : activeTheme.surface,
+                        color: active ? activeTheme.bg : activeTheme.ink,
+                      }}
+                    >
+                      {lvl}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-5 gap-1.5">
+                {DAILY_GOAL_OPTIONS.map((mins) => {
+                  const active = dailyGoalMinutes === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => handleChangeDailyGoal(mins)}
+                      className="py-1.5 rounded-xl f-mono text-[11.5px] border-0 cursor-pointer transition"
+                      style={{
+                        background: active ? activeTheme.ink : activeTheme.surface,
+                        color: active ? activeTheme.bg : activeTheme.ink,
+                      }}
+                    >
+                      {mins} dk
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <div className="text-[12.5px] font-bold" style={{ color: activeTheme.mute }}>
-                Tema
+            {/* Görünüm & Depolama */}
+            <div className="space-y-2.5 pt-2" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
+              <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
+                Tema & Depolama
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {THEME_KEYS.map((tk) => {
@@ -860,7 +1102,7 @@ export function App() {
                       key={tk}
                       type="button"
                       onClick={() => handleSelectTheme(tk)}
-                      className="py-2 rounded-xl text-[13px] font-bold border-0 cursor-pointer transition"
+                      className="py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
                       style={{
                         background: active ? activeTheme.ink : activeTheme.surface,
                         color: active ? activeTheme.bg : activeTheme.ink,
@@ -871,13 +1113,23 @@ export function App() {
                   );
                 })}
               </div>
+
+              <button
+                type="button"
+                onClick={handleClearAudioCache}
+                className="w-full px-3.5 py-2.5 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer flex items-center justify-center gap-2 transition"
+                style={{ background: activeTheme.surface, color: activeTheme.ink }}
+              >
+                <Trash2 size={14} style={{ color: activeTheme.mute }} />
+                <span>Ses Önbelleğini Temizle</span>
+              </button>
             </div>
 
             <div
               className="pt-3 flex items-center justify-between text-[12px] font-semibold"
               style={{ borderTop: `1px solid ${activeTheme.border}`, color: activeTheme.mute }}
             >
-              <span>Liravo v1.3</span>
+              <span>Liravo v1.4</span>
               <div className="flex items-center gap-3">
                 <a
                   href="https://tahafirat.github.io/liravo/privacy.html"
