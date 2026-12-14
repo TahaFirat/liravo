@@ -8,11 +8,12 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import type { CefrLevel, LangCode, ThemeTokens } from '../../shared/types.js';
-import type { BilingualPodcast, PodcastCategory } from '../../shared/podcasts.js';
+import { REAL_PHOTOS, type BilingualPodcast, type PodcastCategory } from '../../shared/podcasts.js';
 
 export interface ResumeProgress {
   podcastId: string;
@@ -70,19 +71,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onImportCustomText,
 }) => {
   const [filter, setFilter] = useState<FeedFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [importOpen, setImportOpen] = useState(false);
   const [importTitle, setImportTitle] = useState('');
   const [importText, setImportText] = useState('');
   const [importLevel, setImportLevel] = useState<CefrLevel>(currentCefr);
   const [importing, setImporting] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const storiesShelfRef = useRef<HTMLDivElement | null>(null);
   const gridTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setPage(1);
-  }, [filter, lang]);
+  }, [filter, lang, searchQuery]);
+
+  useEffect(() => {
+    if (!importOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !importing) setImportOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [importOpen, importing]);
+
+  const resolveCover = (item: BilingualPodcast) =>
+    failedImages[item.id] || !item.coverImage ? REAL_PHOTOS.library : item.coverImage;
 
   useEffect(() => {
     setImportLevel(currentCefr);
@@ -117,7 +132,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return newsAndOther.filter((p) => p.id !== heroStory.id).slice(0, 2);
   }, [filter, heroStory, newsAndOther]);
 
+  const trimmedSearch = searchQuery.trim().toLowerCase();
+
   const paginatedSource = useMemo(() => {
+    if (trimmedSearch) {
+      return nonBriefing.filter(
+        (p) =>
+          p.title.toLowerCase().includes(trimmedSearch) ||
+          (p.titleTarget || '').toLowerCase().includes(trimmedSearch) ||
+          p.sourceLabel.toLowerCase().includes(trimmedSearch) ||
+          p.level.toLowerCase().includes(trimmedSearch)
+      );
+    }
     if (filter === 'all') {
       const excluded = new Set<string>([
         ...(heroStory ? [heroStory.id] : []),
@@ -127,7 +153,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       return base.length > 0 ? base : nonBriefing.filter((p) => !excluded.has(p.id));
     }
     return nonBriefing.filter((p) => p.category === filter);
-  }, [filter, heroStory, sidePicks, newsAndOther, nonBriefing]);
+  }, [trimmedSearch, filter, heroStory, sidePicks, newsAndOther, nonBriefing]);
 
   const totalPages = Math.max(1, Math.ceil(paginatedSource.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -167,45 +193,49 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   return (
-    <div className="space-y-4 pt-1 pb-2">
-      {/* Single-Row Category Ribbon + Quick Import/Refresh Controls (No Double Header!) */}
+    <div className="space-y-3.5 pt-1 pb-2">
+      {/* Row 1: Search Bar + Quick Action Controls (Apple Books / LingQ 7 standard) */}
       <section className="flex items-center gap-2 min-w-0">
-        <nav
-          aria-label="Kategoriler"
-          className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
-        >
-          {visibleTabs.map((cat) => {
-            const active = filter === cat.key;
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => setFilter(cat.key)}
-                className="px-3 py-1.5 rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition shrink-0"
-                style={{
-                  background: active ? theme.ink : theme.card,
-                  color: active ? theme.bg : theme.ink,
-                  border: active ? '1px solid transparent' : `1px solid ${theme.border}`,
-                }}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="relative flex-1 min-w-0">
+          <Search
+            size={15}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: theme.mute }}
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Hikâye, haber veya konu ara..."
+            className="w-full h-11 pl-10 pr-9 rounded-full text-[15px] font-medium outline-none"
+            style={{
+              background: theme.card,
+              color: theme.ink,
+              border: `1px solid ${theme.border}`,
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Aramayı temizle"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
+              style={{ background: theme.surface, color: theme.ink }}
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             aria-label="PDF ve Makale AI Okuyucu"
             onClick={onOpenReader}
-            className="h-9 px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-[12px] font-bold border-0 cursor-pointer transition active:scale-95"
-            style={{
-              background: theme.dark ? 'rgba(167, 139, 250, 0.2)' : 'rgba(109, 40, 217, 0.12)',
-              color: theme.dark ? '#A78BFA' : '#6D28D9',
-            }}
+            className="h-11 px-3.5 rounded-full inline-flex items-center justify-center gap-1.5 text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95"
+            style={{ background: theme.accentSoft, color: theme.accent }}
           >
-            <BookOpen size={14} />
+            <BookOpen size={15} />
             <span>PDF</span>
           </button>
 
@@ -213,10 +243,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             type="button"
             aria-label="Metin Ekle"
             onClick={() => setImportOpen(true)}
-            className="w-9 h-9 sm:w-auto sm:px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95"
+            className="w-11 h-11 sm:w-auto sm:px-3.5 rounded-full inline-flex items-center justify-center gap-1.5 text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95"
             style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
           >
-            <FilePlus2 size={14} />
+            <FilePlus2 size={15} />
             <span className="hidden sm:inline">Sesli Metin</span>
           </button>
 
@@ -225,16 +255,44 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             aria-label="Yenile"
             onClick={onRefreshLiveNews}
             disabled={loadingLiveNews}
-            className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
+            className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
             style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
           >
-            <RefreshCw size={14} className={loadingLiveNews ? 'animate-spin' : ''} />
+            <RefreshCw size={15} className={loadingLiveNews ? 'animate-spin' : ''} />
           </button>
         </div>
       </section>
 
+      {/* Row 2: Full-Width Category Pill Ribbon (Zero Mid-Word Clipping!) */}
+      <nav
+        aria-label="Kategoriler"
+        className="w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 pr-6 fade-edge-r"
+      >
+        {visibleTabs.map((cat) => {
+          const active = filter === cat.key && !trimmedSearch;
+          return (
+            <button
+              key={cat.key}
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setFilter(cat.key);
+              }}
+              className="px-3.5 min-h-[38px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition shrink-0"
+              style={{
+                background: active ? theme.accent : theme.card,
+                color: active ? theme.accentInk : theme.ink,
+                border: active ? '1px solid transparent' : `1px solid ${theme.border}`,
+              }}
+            >
+              {cat.label}
+            </button>
+          );
+        })}
+      </nav>
+
       {/* FRONT PAGE MAGAZINE LAYOUT (`Tümü`) */}
-      {filter === 'all' && heroStory && (
+      {filter === 'all' && !trimmedSearch && heroStory && (
         <>
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             <article
@@ -249,11 +307,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               className="lg:col-span-7 group rounded-3xl overflow-hidden cursor-pointer flex flex-col transition-transform active:scale-[0.99]"
               style={{ background: theme.card, border: `1px solid ${theme.border}` }}
             >
-              <div className="relative h-52 sm:h-60 overflow-hidden shrink-0" style={{ background: theme.surface }}>
+              <div
+                className="relative h-52 sm:h-60 overflow-hidden shrink-0"
+                style={{
+                  background: theme.dark
+                    ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
+                    : 'linear-gradient(135deg, #E7E2D8 0%, #D8D1C4 100%)',
+                }}
+              >
                 <img
-                  src={heroStory.coverImage}
+                  src={resolveCover(heroStory)}
                   alt={heroStory.titleTarget || heroStory.title}
                   loading="eager"
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedImages((prev) => ({ ...prev, [heroStory.id]: true }))}
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
@@ -329,24 +396,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onClick={onOpenReader}
                 className="w-full p-3.5 rounded-2xl text-left border-0 cursor-pointer flex items-center justify-between gap-3 transition active:scale-[0.99]"
                 style={{
-                  background: theme.dark ? 'rgba(167, 139, 250, 0.14)' : 'rgba(109, 40, 217, 0.08)',
+                  background: theme.card,
                   color: theme.ink,
-                  border: `1px solid ${theme.dark ? 'rgba(167, 139, 250, 0.3)' : 'rgba(109, 40, 217, 0.2)'}`,
+                  border: `1px solid ${theme.border}`,
                 }}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                    style={{ background: theme.dark ? '#A78BFA' : '#6D28D9', color: '#FFFFFF' }}
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ background: theme.accentSoft, color: theme.accent }}
                   >
-                    <Sparkles size={16} />
+                    <Sparkles size={17} />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[14px] font-bold leading-snug truncate">
+                    <div className="text-[14.5px] font-bold leading-snug">
                       PDF & Makale AI Okuyucu
                     </div>
-                    <div className="text-[12px] truncate" style={{ color: theme.mute }}>
-                      The Great Gatsby.pdf · Kendi PDF veya yazını ekle
+                    <div className="text-[12px] leading-snug mt-0.5 line-clamp-1" style={{ color: theme.mute }}>
+                      Kendi PDF veya makaleni ekle, dokunarak çevir
                     </div>
                   </div>
                 </div>
@@ -392,13 +459,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       </p>
                     )}
                   </div>
-                  <img
-                    src={item.coverImage}
-                    alt={item.title}
-                    loading="eager"
-                    className="w-20 h-20 rounded-xl object-cover shrink-0"
-                    style={{ background: theme.surface }}
-                  />
+                  <div
+                    className="w-20 h-20 rounded-xl overflow-hidden shrink-0"
+                    style={{
+                      background: theme.dark
+                        ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
+                        : theme.surface,
+                    }}
+                  >
+                    <img
+                      src={resolveCover(item)}
+                      alt={item.title}
+                      loading="eager"
+                      referrerPolicy="no-referrer"
+                      onError={() => setFailedImages((prev) => ({ ...prev, [item.id]: true }))}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
                 </article>
               ))}
             </div>
@@ -427,26 +504,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     type="button"
                     aria-label="Hikâyeleri sola kaydır"
                     onClick={() => scrollStoriesShelf(-1)}
-                    className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer transition"
+                    className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
                     style={{ background: theme.surface, color: theme.ink }}
                   >
-                    <ChevronLeft size={16} />
+                    <ChevronLeft size={17} />
                   </button>
                   <button
                     type="button"
                     aria-label="Hikâyeleri sağa kaydır"
                     onClick={() => scrollStoriesShelf(1)}
-                    className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer transition"
+                    className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
                     style={{ background: theme.surface, color: theme.ink }}
                   >
-                    <ChevronRight size={16} />
+                    <ChevronRight size={17} />
                   </button>
                 </div>
               </div>
 
               <div
                 ref={storiesShelfRef}
-                className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1"
+                className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 pr-6 fade-edge-r"
               >
                 {worldStories.map((story) => (
                   <article
@@ -462,11 +539,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     className="w-[232px] sm:w-[248px] shrink-0 snap-start rounded-2xl overflow-hidden cursor-pointer transition hover:opacity-95 active:scale-[0.99] flex flex-col"
                     style={{ background: theme.card, border: `1px solid ${theme.border}` }}
                   >
-                    <div className="relative h-32 overflow-hidden" style={{ background: theme.surface }}>
+                    <div
+                      className="relative h-32 overflow-hidden"
+                      style={{
+                        background: theme.dark
+                          ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
+                          : theme.surface,
+                      }}
+                    >
                       <img
-                        src={story.coverImage}
+                        src={resolveCover(story)}
                         alt={story.titleTarget || story.title}
-                        loading="lazy"
+                        loading="eager"
+                        referrerPolicy="no-referrer"
+                        onError={() => setFailedImages((prev) => ({ ...prev, [story.id]: true }))}
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
@@ -502,17 +588,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* BOUNDED 2-COLUMN PAGINATED GRID (MAX 6 CARDS PER PAGE) */}
       <section ref={gridTopRef} className="space-y-3 scroll-mt-4">
         <h2 className="f-head text-[20px] m-0" style={{ color: theme.ink }}>
-          {filter === 'all'
+          {trimmedSearch
+            ? `Arama Sonuçları (${paginatedSource.length})`
+            : filter === 'all'
             ? 'Haberler'
             : FEED_TABS.find((t) => t.key === filter)?.label ?? 'Haberler'}
         </h2>
 
         {visibleGridItems.length === 0 ? (
           <div
-            className="p-8 rounded-2xl text-center text-[14.5px] font-semibold"
+            className="p-8 rounded-2xl text-center space-y-2.5 text-[14.5px] font-semibold"
             style={{ background: theme.card, color: theme.mute, border: `1px solid ${theme.border}` }}
           >
-            {loadingLiveNews ? 'Yükleniyor...' : 'İçerik yok.'}
+            <div>{loadingLiveNews ? 'Yükleniyor...' : 'Eşleşen içerik bulunamadı.'}</div>
+            {trimmedSearch && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="px-4 py-2 rounded-full text-[13px] font-bold border-0 cursor-pointer"
+                style={{ background: theme.accentSoft, color: theme.accent }}
+              >
+                Aramayı Temizle
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -562,13 +660,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   )}
                 </div>
 
-                <img
-                  src={item.coverImage}
-                  alt={item.title}
-                  loading="lazy"
-                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0"
-                  style={{ background: theme.surface }}
-                />
+                <div
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden shrink-0"
+                  style={{
+                    background: theme.dark
+                      ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
+                      : theme.surface,
+                  }}
+                >
+                  <img
+                    src={resolveCover(item)}
+                    alt={item.title}
+                    loading="eager"
+                    referrerPolicy="no-referrer"
+                    onError={() => setFailedImages((prev) => ({ ...prev, [item.id]: true }))}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
               </article>
             ))}
           </div>
@@ -581,10 +689,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               aria-label="Önceki sayfa"
               disabled={safePage <= 1}
               onClick={() => changePage(safePage - 1)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[13px] font-bold border-0 cursor-pointer transition disabled:opacity-40 disabled:cursor-default"
+              className="inline-flex items-center gap-1 px-3.5 min-h-[40px] rounded-full text-[13px] font-bold border-0 cursor-pointer transition disabled:opacity-40 disabled:cursor-default"
               style={{ background: theme.surface, color: theme.ink }}
             >
-              <ChevronLeft size={14} />
+              <ChevronLeft size={15} />
               <span>Önceki</span>
             </button>
 
@@ -598,10 +706,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     aria-label={`Sayfa ${pNum}`}
                     aria-current={active ? 'page' : undefined}
                     onClick={() => changePage(pNum)}
-                    className="w-8 h-8 rounded-full text-[13px] font-bold border-0 cursor-pointer transition"
+                    className="w-10 h-10 rounded-full text-[13px] font-bold border-0 cursor-pointer transition"
                     style={{
-                      background: active ? theme.ink : theme.surface,
-                      color: active ? theme.bg : theme.ink,
+                      background: active ? theme.accent : theme.surface,
+                      color: active ? theme.accentInk : theme.ink,
                     }}
                   >
                     {pNum}
@@ -615,11 +723,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               aria-label="Sonraki sayfa"
               disabled={safePage >= totalPages}
               onClick={() => changePage(safePage + 1)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[13px] font-bold border-0 cursor-pointer transition disabled:opacity-40 disabled:cursor-default"
+              className="inline-flex items-center gap-1 px-3.5 min-h-[40px] rounded-full text-[13px] font-bold border-0 cursor-pointer transition disabled:opacity-40 disabled:cursor-default"
               style={{ background: theme.surface, color: theme.ink }}
             >
               <span>Sonraki</span>
-              <ChevronRight size={14} />
+              <ChevronRight size={15} />
             </button>
           </div>
         )}

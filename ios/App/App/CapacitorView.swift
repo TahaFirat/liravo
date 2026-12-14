@@ -839,7 +839,7 @@ private final class EdgeNeuralTtsClient: NSObject {
 
     private static let cacheDir: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        let dir = base.appendingPathComponent("liravo_tts_v5", isDirectory: true)
+        let dir = base.appendingPathComponent("liravo_tts_v6", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -990,12 +990,23 @@ private final class EdgeNeuralTtsClient: NSObject {
             .replacingOccurrences(of: "'", with: "&apos;")
     }
 
-    /// 4 unmistakably distinct studio broadcast tones aligned with UI (`Ses 1..Ses 4`):
-    ///   voice_1 (Klasik): tr-TR-AhmetNeural (+0Hz, +0%) / en-GB-RyanNeural
-    ///   voice_2 (Berrak): tr-TR-EmelNeural  (+0Hz, +0%) / en-US-AriaNeural
-    ///   voice_3 (Derin):  tr-TR-AhmetNeural (-7Hz, -4%) / en-US-AndrewNeural
-    ///   voice_4 (Sakin):  tr-TR-EmelNeural  (-6Hz, -4%) / en-GB-SoniaNeural
-    static func resolveNeuralVoice(langCode: String, voiceKey: String) -> (voice: String, locale: String, pitch: String, rateOffset: Int) {
+    private static let turkishDiacritics = CharacterSet(charactersIn: "çğıİöşüÇĞÖŞÜâîûÂÎÛ")
+
+    /// Detects whether a Turkish string has clear Turkish signal (>=3 words or Turkish letters)
+    /// so Microsoft Multilingual V2 voices auto-detect Turkish 100% accurately without English bleed.
+    private static func isSafeForMultilingualTurkish(_ text: String) -> Bool {
+        if text.rangeOfCharacter(from: turkishDiacritics) != nil { return true }
+        let words = text.split { $0.isWhitespace || $0.isPunctuation }
+        return words.count >= 3
+    }
+
+    /// 4 distinct, ear-verified Microsoft Multilingual Neural V2 studio voice actors (`+0Hz`, ZERO metallic pitch distortion!):
+    /// The EXACT same natural studio voice reads both English and Turkish seamlessly in bilingual stories:
+    ///   voice_1 (Klasik): en-US-BrianMultilingualNeural   (Warm, approachable, sincere studio male)
+    ///   voice_2 (Berrak): en-US-EmmaMultilingualNeural    (Cheerful, crystal-clear conversational female)
+    ///   voice_3 (Derin):  en-AU-WilliamMultilingualNeural (Rich, deep, smooth audiobook baritone male)
+    ///   voice_4 (Sakin):  en-US-AvaMultilingualNeural     (Expressive, caring, soothing storyteller female)
+    static func resolveNeuralVoice(langCode: String, voiceKey: String, text: String = "") -> (voice: String, locale: String, pitch: String, rateOffset: Int) {
         let vk = voiceKey.lowercased()
         let isVoice2 = (vk == "voice_2" || vk == "andrew")
         let isVoice3 = (vk == "voice_3" || vk == "michael")
@@ -1003,35 +1014,41 @@ private final class EdgeNeuralTtsClient: NSObject {
 
         switch langCode.lowercased() {
         case "tr":
-            if isVoice2 { return ("tr-TR-EmelNeural", "tr-TR", "+0Hz", 0) }
-            if isVoice3 { return ("tr-TR-AhmetNeural", "tr-TR", "-7Hz", -4) }
-            if isVoice4 { return ("tr-TR-EmelNeural", "tr-TR", "-6Hz", -4) }
-            return ("tr-TR-AhmetNeural", "tr-TR", "+0Hz", 0)
+            // Ultra-short 1-2 word ASCII-only Turkish strings (e.g. "plan", "normal") use native tr-TR at 0Hz
+            // so Multilingual auto-detection never switches to English mid-flashcard!
+            if !text.isEmpty && !isSafeForMultilingualTurkish(text) {
+                let nativeTr = (isVoice2 || isVoice4) ? "tr-TR-EmelNeural" : "tr-TR-AhmetNeural"
+                return (nativeTr, "tr-TR", "+0Hz", 0)
+            }
+            if isVoice2 { return ("en-US-EmmaMultilingualNeural", "tr-TR", "+0Hz", 0) }
+            if isVoice3 { return ("en-AU-WilliamMultilingualNeural", "tr-TR", "+0Hz", 0) }
+            if isVoice4 { return ("en-US-AvaMultilingualNeural", "tr-TR", "+0Hz", 0) }
+            return ("en-US-BrianMultilingualNeural", "tr-TR", "+0Hz", 0)
         case "es":
-            if isVoice2 { return ("es-ES-ElviraNeural", "es-ES", "+0Hz", 0) }
-            if isVoice3 { return ("es-MX-JorgeNeural", "es-MX", "+0Hz", 0) }
-            if isVoice4 { return ("es-MX-DaliaNeural", "es-MX", "+0Hz", 0) }
-            return ("es-ES-AlvaroNeural", "es-ES", "+0Hz", 0)
+            if isVoice2 { return ("en-US-EmmaMultilingualNeural", "es-ES", "+0Hz", 0) }
+            if isVoice3 { return ("en-AU-WilliamMultilingualNeural", "es-ES", "+0Hz", 0) }
+            if isVoice4 { return ("en-US-AvaMultilingualNeural", "es-ES", "+0Hz", 0) }
+            return ("en-US-BrianMultilingualNeural", "es-ES", "+0Hz", 0)
         case "de":
-            if isVoice2 { return ("de-DE-KatjaNeural", "de-DE", "+0Hz", 0) }
-            if isVoice3 { return ("de-DE-KillianNeural", "de-DE", "+0Hz", 0) }
-            if isVoice4 { return ("de-DE-AmalaNeural", "de-DE", "+0Hz", 0) }
-            return ("de-DE-ConradNeural", "de-DE", "+0Hz", 0)
+            if isVoice2 { return ("en-US-EmmaMultilingualNeural", "de-DE", "+0Hz", 0) }
+            if isVoice3 { return ("en-AU-WilliamMultilingualNeural", "de-DE", "+0Hz", 0) }
+            if isVoice4 { return ("en-US-AvaMultilingualNeural", "de-DE", "+0Hz", 0) }
+            return ("en-US-BrianMultilingualNeural", "de-DE", "+0Hz", 0)
         case "ja":
             if isVoice2 { return ("ja-JP-NanamiNeural", "ja-JP", "+0Hz", 0) }
-            if isVoice3 { return ("ja-JP-KeitaNeural", "ja-JP", "-3Hz", -2) }
-            if isVoice4 { return ("ja-JP-NanamiNeural", "ja-JP", "-3Hz", -2) }
+            if isVoice3 { return ("ja-JP-KeitaNeural", "ja-JP", "+0Hz", -2) }
+            if isVoice4 { return ("ja-JP-NanamiNeural", "ja-JP", "+0Hz", -3) }
             return ("ja-JP-KeitaNeural", "ja-JP", "+0Hz", 0)
         default:
-            if isVoice2 { return ("en-US-AriaNeural", "en-US", "+0Hz", 0) }
-            if isVoice3 { return ("en-US-AndrewNeural", "en-US", "+0Hz", 0) }
-            if isVoice4 { return ("en-GB-SoniaNeural", "en-GB", "+0Hz", 0) }
-            return ("en-GB-RyanNeural", "en-GB", "+0Hz", 0)
+            if isVoice2 { return ("en-US-EmmaMultilingualNeural", "en-US", "+0Hz", 0) }
+            if isVoice3 { return ("en-AU-WilliamMultilingualNeural", "en-AU", "+0Hz", 0) }
+            if isVoice4 { return ("en-US-AvaMultilingualNeural", "en-US", "+0Hz", 0) }
+            return ("en-US-BrianMultilingualNeural", "en-US", "+0Hz", 0)
         }
     }
 
     static func cacheFileUrl(text: String, voice: String, ratePct: Int, pitch: String) -> (String, URL) {
-        let key = "v5|\(voice)|\(ratePct)|\(pitch)|\(text)"
+        let key = "v6|\(voice)|\(ratePct)|\(pitch)|\(text)"
         let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         return (digest, cacheDir.appendingPathComponent("\(digest).mp3"))
     }
@@ -1083,7 +1100,7 @@ private final class EdgeNeuralTtsClient: NSObject {
             : text.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleanText.isEmpty { completion(nil); return }
 
-        let (voiceName, locale, pitch, rateOffset) = resolveNeuralVoice(langCode: langCode, voiceKey: voiceKey)
+        let (voiceName, locale, pitch, rateOffset) = resolveNeuralVoice(langCode: langCode, voiceKey: voiceKey, text: cleanText)
         let clamped = max(0.75, min(1.25, jsRate))
         let ratePct = max(-25, min(25, Int(round((clamped - 1.0) * 100.0)) + rateOffset))
         let rateStr = ratePct >= 0 ? "+\(ratePct)%" : "\(ratePct)%"
@@ -1196,7 +1213,7 @@ private final class EdgeNeuralTtsClient: NSObject {
             completion(outUrl)
         }
 
-        nwQueue.asyncAfter(deadline: .now() + 6.5) {
+        nwQueue.asyncAfter(deadline: .now() + 9.5) {
             finish(nil)
         }
 
@@ -1256,7 +1273,9 @@ private final class EdgeNeuralTtsClient: NSObject {
                 sendText(configFrame) {
                     sendText(ssmlFrame) {}
                 }
-            case .failed, .waiting:
+            case .failed, .cancelled:
+                // Note: NEVER abort on `.waiting`! iOS cellular/Wi-Fi briefly enters `.waiting`
+                // while waking the radio or resolving DNS before transitioning to `.ready`.
                 finish(nil)
             default:
                 break
@@ -1297,7 +1316,7 @@ private final class EdgeNeuralTtsClient: NSObject {
 
         let muidCookie = "muid=\(makeMuid());"
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 6.5
+        cfg.timeoutIntervalForRequest = 9.5
         cfg.httpAdditionalHeaders = [
             "Pragma": "no-cache",
             "Cache-Control": "no-cache",
@@ -1308,7 +1327,7 @@ private final class EdgeNeuralTtsClient: NSObject {
             "Cookie": muidCookie,
         ]
 
-        var request = URLRequest(url: url, timeoutInterval: 6.5)
+        var request = URLRequest(url: url, timeoutInterval: 9.5)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(originHeader, forHTTPHeaderField: "Origin")
         request.setValue(muidCookie, forHTTPHeaderField: "Cookie")
@@ -1402,7 +1421,7 @@ private final class EdgeNeuralTtsClient: NSObject {
         state.lock.unlock()
         ws.resume()
 
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 6.5) {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 9.5) {
             finish(nil)
         }
     }

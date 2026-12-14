@@ -165,10 +165,19 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
   }, []);
 
   const doneDaysSet = useMemo(() => {
-    const s = new Set(weeklyDaysDone);
+    const s = new Set(weeklyDaysDone.filter((d) => d >= 0 && d <= todayWeekdayIdx));
     if (todayMinutes > 0) s.add(todayWeekdayIdx);
     return s;
   }, [weeklyDaysDone, todayMinutes, todayWeekdayIdx]);
+
+  React.useEffect(() => {
+    if (!goalSheetOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setGoalSheetOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [goalSheetOpen]);
 
   const goalPct = Math.min(1, todayMinutes / Math.max(1, dailyGoalMinutes));
   const ringR = 17;
@@ -349,7 +358,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
           <button
             type="button"
             onClick={onOpenWords}
-            className="text-[12px] font-semibold bg-transparent border-0 p-0 cursor-pointer"
+            className="text-[12.5px] font-bold bg-transparent border-0 px-2 py-2 -mr-2 cursor-pointer min-h-[40px] inline-flex items-center"
             style={{ color: theme.accent }}
           >
             {savedWordCount} kelime →
@@ -473,24 +482,24 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
             <Sparkles size={13} />
             <span>GÜNÜN KALIBI · {todayPhrase.level}</span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => onPlayPhrase(todayPhrase.phrase)}
               aria-label="Kalıbı dinle"
-              className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
+              className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
               style={{ background: theme.accentSoft, color: theme.accent }}
             >
-              <Volume2 size={15} />
+              <Volume2 size={17} />
             </button>
             <button
               type="button"
               onClick={handleSaveTodayPhrase}
               aria-label="Kelimelerime ekle"
-              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-full text-[11.5px] font-bold border-0 cursor-pointer transition active:scale-95"
+              className="inline-flex items-center gap-1.5 px-3.5 h-11 rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95"
               style={{ background: theme.surface, color: theme.ink }}
             >
-              <BookmarkPlus size={13} />
+              <BookmarkPlus size={14} />
               <span>Kaydet</span>
             </button>
           </div>
@@ -520,20 +529,20 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
             <button
               type="button"
               onClick={onOpenExplore}
-              className="text-[12px] font-semibold bg-transparent border-0 p-0 cursor-pointer"
+              className="text-[12.5px] font-bold bg-transparent border-0 px-2 py-2 -mr-2 cursor-pointer min-h-[40px] inline-flex items-center"
               style={{ color: theme.accent }}
             >
               Tümü ({newsCount}) →
             </button>
           </div>
 
-          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1 pr-6 fade-edge-r snap-x snap-mandatory">
             {freshNews.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onStartPodcast(item.id, false, 0)}
-                className="w-[218px] shrink-0 p-3 rounded-[20px] border-0 cursor-pointer text-left flex flex-col justify-between gap-2 card-elevated transition active:scale-[0.98]"
+                className="w-[228px] shrink-0 snap-start p-3.5 rounded-[20px] border-0 cursor-pointer text-left flex flex-col justify-between gap-2 card-elevated transition active:scale-[0.98]"
                 style={{ background: theme.card, border: `1px solid ${theme.border}` }}
               >
                 <div className="flex items-center justify-between gap-1.5">
@@ -600,10 +609,10 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
         >
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <span
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center shrink-0"
+              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
               style={{
-                background: theme.dark ? 'rgba(167, 139, 250, 0.2)' : 'rgba(109, 40, 217, 0.12)',
-                color: theme.dark ? '#A78BFA' : '#6D28D9',
+                background: theme.accentSoft,
+                color: theme.accent,
               }}
             >
               <BookOpen size={18} />
@@ -644,10 +653,10 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                 type="button"
                 aria-label="Kapat"
                 onClick={() => setGoalSheetOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
+                className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer"
                 style={{ background: theme.surface, color: theme.ink }}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
@@ -663,10 +672,10 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                       key={g}
                       type="button"
                       onClick={() => onChangeDailyGoal(g)}
-                      className="py-2.5 rounded-xl f-mono text-[12.5px] border-0 cursor-pointer transition"
+                      className="min-h-[44px] py-2.5 rounded-xl f-mono text-[12.5px] border-0 cursor-pointer transition"
                       style={{
-                        background: active ? theme.ink : theme.surface,
-                        color: active ? theme.bg : theme.ink,
+                        background: active ? theme.accent : theme.surface,
+                        color: active ? theme.accentInk : theme.ink,
                       }}
                     >
                       {g} dk
@@ -688,7 +697,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                       key={lvl}
                       type="button"
                       onClick={() => onChangeCefr(lvl)}
-                      className="py-2.5 rounded-xl f-mono text-[13px] border-0 cursor-pointer transition"
+                      className="min-h-[44px] py-2.5 rounded-xl f-mono text-[13px] border-0 cursor-pointer transition"
                       style={{
                         background: active ? theme.accent : theme.surface,
                         color: active ? theme.accentInk : theme.ink,

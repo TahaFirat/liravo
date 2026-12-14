@@ -37,7 +37,7 @@ export const INTERNATIONAL_WORLD_STORIES: BilingualPodcast[] = [
     durationMin: 6,
     category: 'stories',
     sourceLabel: 'Yunanistan · Ezop',
-    coverImage: WORLD_PHOTOS.greece,
+    coverImage: WORLD_PHOTOS.field,
     introTr: 'Ezop’un tüm dünyada bilinen zamansız masalı.',
     segments: [
       {

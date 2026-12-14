@@ -630,13 +630,24 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
       : fontScale === 'sm'
       ? 'text-[15.5px] font-semibold'
       : 'text-[18px] font-semibold';
+  useEffect(() => {
+    if (!lookup) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLookup(null);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [lookup]);
+
   const speakingStatusLabel = playing
     ? loadingAudio
       ? 'Ses hazırlanıyor…'
       : speakingLang === 'tr'
-      ? 'Türkçe çeviri okunuyor…'
+      ? 'Türkçe anlatım okunuyor…'
       : `${LANG_META[podcast.lang]?.nameTr ?? 'Metin'} okunuyor…`
-    : `Cümle ${safeIdx + 1} / ${totalSegs} · Dokunarak geç`;
+    : mode === 'breakdown'
+    ? 'Parça Parça · Kalıp + Cümle'
+    : 'Cümleye dokun veya Dinle’ye bas';
 
   return (
     <div
@@ -653,31 +664,29 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
               stopPlayback(true);
               onBackHome();
             }}
-            className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
+            className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
             style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size={18} />
           </button>
 
           <img
             src={podcast.coverImage}
             alt={podcast.title}
-            className="w-9 h-9 rounded-xl object-cover shrink-0"
+            className="w-10 h-10 rounded-xl object-cover shrink-0"
             style={{ background: theme.surface }}
           />
 
           <div className="min-w-0 flex-1">
-            <h1 className="f-head text-[15.5px] sm:text-[16.5px] leading-tight truncate m-0" style={{ color: theme.ink }}>
+            <h1 className="f-head text-[15.5px] sm:text-[17px] leading-tight truncate m-0" style={{ color: theme.ink }}>
               {podcast.titleTarget || podcast.title}
             </h1>
-            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold min-w-0" style={{ color: theme.mute }}>
+            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold min-w-0 mt-0.5" style={{ color: theme.mute }}>
               <span className="truncate" style={{ color: theme.accent }}>
                 {podcast.sourceLabel}
               </span>
-              <span className="shrink-0">·</span>
-              <span className="f-mono shrink-0">
-                {safeIdx + 1}/{podcast.segments.length}
-              </span>
+              <span className="shrink-0 opacity-40">·</span>
+              <span className="f-mono shrink-0">{podcast.level}</span>
               {podcast.sourceUrl && (
                 <a
                   href={podcast.sourceUrl}
@@ -698,10 +707,10 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
               type="button"
               aria-label="Ses ve ayarlar"
               onClick={onOpenSettings}
-              className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
+              className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
               style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
             >
-              <SlidersHorizontal size={15} />
+              <SlidersHorizontal size={16} />
             </button>
           )}
         </div>
@@ -717,7 +726,7 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => handleSelectMode(opt.id)}
-                className="px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-full text-[12px] font-bold border-0 cursor-pointer transition text-center whitespace-nowrap"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl sm:rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition text-center whitespace-nowrap"
                 style={{
                   background: active ? theme.card : 'transparent',
                   color: active ? theme.ink : theme.mute,
@@ -867,7 +876,10 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
         ) : (
           <div
             ref={stageRef}
-            className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-5 space-y-3 pb-44 relative"
+            onClick={() => {
+              if (lookup) setLookup(null);
+            }}
+            className="flex-1 overflow-y-auto no-scrollbar px-4 sm:px-6 pt-4 space-y-2.5 pb-40 relative"
           >
             {podcast.segments.map((seg, idx) => {
               const isActive = idx === safeIdx;
@@ -882,17 +894,34 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
                     segmentRefs.current[idx] = el;
                   }}
                   onClick={() => jumpTo(idx)}
-                  className="p-4 sm:p-5 rounded-2xl cursor-pointer transition-all duration-300 space-y-2"
+                  className="px-4 py-3.5 sm:px-5 sm:py-4 rounded-2xl cursor-pointer transition-all duration-300 space-y-2"
                   style={{
                     background: isActive ? theme.surface : 'transparent',
-                    border: isActive ? `1.5px solid ${theme.accent}` : '1.5px solid transparent',
-                    opacity: isActive ? 1 : isPast ? 0.42 : 0.78,
+                    borderLeft: isActive ? `3.5px solid ${theme.accent}` : '3.5px solid transparent',
+                    opacity: isActive ? 1 : isPast ? 0.45 : 0.8,
                   }}
                 >
+                  {mode === 'breakdown' && seg.keyPhrase && (
+                    <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+                      <span
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold"
+                        style={{ background: theme.accentSoft, color: theme.accent }}
+                      >
+                        <Sparkles size={11} />
+                        {seg.keyPhrase}
+                      </span>
+                      {seg.keyPhraseTr && (
+                        <span className="text-[12px] font-semibold" style={{ color: theme.mute }}>
+                          → {seg.keyPhraseTr}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   <p
                     className={`${
                       isActive ? activeTargetFont : inactiveTargetFont
-                    } leading-[1.6] m-0 transition-all`}
+                    } leading-[1.65] m-0 transition-all`}
                     style={{ color: theme.ink }}
                   >
                     {tokens.map((tok, tIdx) => {
@@ -958,35 +987,48 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
           </div>
         )}
 
-        {/* Floating Tap-Any-Word Overlay */}
+        {/* Soft bottom scroll fade so text never slices harshly at card edge */}
+        {!quizOpen && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 z-10"
+            style={{
+              background: `linear-gradient(180deg, transparent 0%, ${theme.card} 100%)`,
+            }}
+          />
+        )}
+
+        {/* Floating Tap-Any-Word Overlay (Theme-Aware — Never Blinding White in Dark Mode!) */}
         {lookup && !quizOpen && (
           <div
-            className="absolute left-3 right-3 bottom-3 p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-xl z-20"
-            style={{ background: theme.ink, color: theme.bg }}
+            className="absolute left-3 right-3 bottom-3 p-3.5 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xl z-20 sheet-rise"
+            style={{
+              background: theme.dark ? '#1E2534' : '#1C1917',
+              color: '#F8FAFC',
+              border: theme.dark ? '1px solid rgba(255,255,255,0.16)' : '1px solid rgba(255,255,255,0.08)',
+            }}
           >
-            <div className="min-w-0">
-              <div className="text-[17px] font-bold leading-tight">{lookup.word}</div>
-              <div className="text-[14.5px] opacity-90 mt-0.5">
-                {lookup.loading ? '...' : lookup.translation || 'Çeviri alınamadı'}
+            <div className="min-w-0 flex-1">
+              <div className="text-[16.5px] font-bold leading-tight truncate">{lookup.word}</div>
+              <div className="text-[13.5px] opacity-85 mt-0.5 line-clamp-2">
+                {lookup.loading ? 'Çevriliyor…' : lookup.translation || 'Çeviri alınamadı'}
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 aria-label="Telaffuzu dinle"
                 onClick={() => onPlaySingle(lookup.word, podcast.lang, activeTierConfig.speed)}
-                className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
-                style={{ background: 'rgba(128,128,128,0.22)', color: theme.bg }}
+                className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
+                style={{ background: 'rgba(255,255,255,0.14)', color: '#F8FAFC' }}
               >
-                <Volume2 size={15} />
+                <Volume2 size={16} />
               </button>
               <button
                 type="button"
                 disabled={lookup.loading || !lookup.translation}
-                onClick={() =>
-                  saveWord(lookup.word, lookup.translation, lookup.sentence)
-                }
-                className="px-3 py-1.5 rounded-full text-[13px] font-bold border-0 cursor-pointer disabled:opacity-45"
+                onClick={() => saveWord(lookup.word, lookup.translation, lookup.sentence)}
+                className="px-3.5 h-10 rounded-full text-[13px] font-bold border-0 cursor-pointer disabled:opacity-45 transition active:scale-95"
                 style={{ background: theme.accent, color: theme.accentInk }}
               >
                 Kaydet
@@ -995,10 +1037,10 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
                 type="button"
                 aria-label="Kapat"
                 onClick={() => setLookup(null)}
-                className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer bg-transparent"
-                style={{ color: theme.bg }}
+                className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer bg-transparent"
+                style={{ color: 'rgba(248,250,252,0.75)' }}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
           </div>
@@ -1052,24 +1094,28 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
                   type="button"
                   aria-label={`Cümle ${mappedStart + 1}`}
                   onClick={() => jumpTo(mappedStart)}
-                  className="flex-1 h-2 rounded-full overflow-hidden border-0 p-0 cursor-pointer transition-transform active:scale-y-125"
-                  style={{ background: theme.surface }}
+                  className="flex-1 py-2 bg-transparent border-0 cursor-pointer flex items-center"
                 >
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${fillPct}%`,
-                      background: isCurrent && playing && speakingLang === 'tr' ? '#10B981' : theme.accent,
-                      transition: isCurrent && playing ? 'width 80ms linear' : 'width 260ms ease',
-                    }}
-                  />
+                  <span
+                    className="w-full h-1.5 rounded-full overflow-hidden block"
+                    style={{ background: theme.surface }}
+                  >
+                    <span
+                      className="h-full rounded-full block"
+                      style={{
+                        width: `${fillPct}%`,
+                        background: isCurrent && playing && speakingLang === 'tr' ? '#10B981' : theme.accent,
+                        transition: isCurrent && playing ? 'width 80ms linear' : 'width 260ms ease',
+                      }}
+                    />
+                  </span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Primary Transport Controls — Centered, Comfortable Touch Targets */}
+        {/* Primary Transport Controls — Comfortable Apple HIG 44pt Touch Targets */}
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -1082,13 +1128,13 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
                 return next;
               });
             }}
-            className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95 shrink-0"
+            className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95 shrink-0"
             style={{
               background: loopLine ? theme.accent : theme.surface,
               color: loopLine ? theme.accentInk : theme.ink,
             }}
           >
-            <Repeat1 size={15} />
+            <Repeat1 size={16} />
           </button>
 
           <div className="flex items-center gap-2">
@@ -1096,25 +1142,25 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
               type="button"
               aria-label="Önceki"
               onClick={() => jumpTo(safeIdx - 1)}
-              className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
+              className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
               style={{ background: theme.surface, color: theme.ink }}
             >
-              <SkipBack size={16} />
+              <SkipBack size={17} />
             </button>
 
             <button
               type="button"
               aria-label={playing ? 'Duraklat' : 'Dinle'}
               onClick={togglePlay}
-              className="px-5 h-10 rounded-full flex items-center gap-1.5 border-0 cursor-pointer shadow-sm font-bold text-[14px] transition active:scale-95"
-              style={{ background: theme.ink, color: theme.bg }}
+              className="px-6 h-11 rounded-full flex items-center gap-2 border-0 cursor-pointer shadow-sm font-bold text-[14.5px] transition active:scale-95"
+              style={{ background: theme.accent, color: theme.accentInk }}
             >
               {playing && loadingAudio ? (
-                <Loader2 size={16} className="animate-spin" />
+                <Loader2 size={17} className="animate-spin" />
               ) : playing ? (
-                <Pause size={16} />
+                <Pause size={17} />
               ) : (
-                <Play size={16} fill="currentColor" />
+                <Play size={17} fill="currentColor" />
               )}
               <span>{playing ? 'Duraklat' : 'Dinle'}</span>
             </button>
@@ -1123,10 +1169,10 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
               type="button"
               aria-label="Sonraki"
               onClick={() => jumpTo(safeIdx + 1)}
-              className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
+              className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
               style={{ background: theme.surface, color: theme.ink }}
             >
-              <SkipForward size={16} />
+              <SkipForward size={17} />
             </button>
           </div>
 
@@ -1139,20 +1185,20 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
               const mins = SLEEP_TIMERS[next];
               onNotify(mins > 0 ? `${mins} dk` : 'Zamanlayıcı kapalı');
             }}
-            className="min-w-9 px-2.5 h-9 rounded-full flex items-center justify-center gap-1 text-[12px] font-bold border-0 cursor-pointer transition active:scale-95 shrink-0"
+            className="min-w-[44px] px-2.5 h-11 rounded-full flex items-center justify-center gap-1 text-[12px] font-bold border-0 cursor-pointer transition active:scale-95 shrink-0"
             style={{
               background: sleepMinutes > 0 ? theme.accentSoft : theme.surface,
               color: sleepMinutes > 0 ? theme.accent : theme.ink,
             }}
           >
-            <Moon size={14} />
+            <Moon size={15} />
             {sleepMinutes > 0 && <span className="f-mono">{sleepMinutes}d</span>}
           </button>
         </div>
 
-        {/* Secondary Compact Utility Strip: Seviye Dropdown + Odak Sesi */}
+        {/* Secondary Compact Utility Strip: Seviye Dropdown + High-Contrast Odak Sesi */}
         <div
-          className="flex items-center justify-between gap-2 pt-2"
+          className="flex items-center justify-between gap-2 pt-1.5"
           style={{ borderTop: `1px solid ${theme.border}` }}
         >
           <div ref={levelMenuRef} className="relative">
@@ -1161,14 +1207,14 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
               aria-haspopup="menu"
               aria-expanded={levelMenuOpen}
               onClick={() => setLevelMenuOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-bold border-0 cursor-pointer transition"
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition"
               style={{
-                background: levelMenuOpen ? theme.ink : theme.surface,
-                color: levelMenuOpen ? theme.bg : theme.ink,
+                background: levelMenuOpen ? theme.accent : theme.surface,
+                color: levelMenuOpen ? theme.accentInk : theme.ink,
               }}
             >
-              <span className="opacity-65">Seviye:</span>
-              <span style={{ color: levelMenuOpen ? theme.bg : theme.accent }}>
+              <span className="opacity-70">Seviye:</span>
+              <span style={{ color: levelMenuOpen ? theme.accentInk : theme.accent }}>
                 {activeTierConfig.shortLabel}
               </span>
               <ChevronDown
@@ -1233,14 +1279,14 @@ export const PodcastPlayerScreen: React.FC<PodcastPlayerScreenProps> = ({
               onToggleAmbient();
               onNotify(ambientOn ? 'Odak sesi kapalı' : 'Odak sesi açık');
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-bold border-0 cursor-pointer transition"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition"
             style={{
               background: ambientOn ? theme.accent : theme.surface,
               color: ambientOn ? theme.accentInk : theme.ink,
             }}
           >
-            <Music size={13} />
-            <span>Odak Sesi</span>
+            <Music size={14} />
+            <span>{ambientOn ? 'Odak Açık' : 'Odak Sesi'}</span>
           </button>
         </div>
       </div>

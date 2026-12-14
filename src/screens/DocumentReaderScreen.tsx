@@ -82,10 +82,22 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
   const [sheetTab, setSheetTab] = useState<SheetTab>('explain');
   const [insight, setInsight] = useState<SentenceInsight | null>(null);
   const [loadingInsight, setLoadingInsight] = useState(false);
+  const [insightError, setInsightError] = useState(false);
   const [docSummary, setDocSummary] = useState<string>('');
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [tappedWord, setTappedWord] = useState<{ word: string; tr: string; hasTranslation: boolean } | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (importOpen && !extractingPdf) setImportOpen(false);
+      else if (libraryOpen) setLibraryOpen(false);
+      else if (selectedSentence) setSelectedSentence(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [importOpen, extractingPdf, libraryOpen, selectedSentence]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -123,13 +135,18 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
   );
 
   const handleSelectSentence = async (sentence: string, defaultTab: SheetTab = 'explain') => {
+    setImportOpen(false);
+    setLibraryOpen(false);
     setSelectedSentence(sentence);
     setSheetTab(defaultTab);
     setTappedWord(null);
+    setInsightError(false);
     setLoadingInsight(true);
     try {
       const res = await analyzeSentenceForReader(sentence, activeDoc?.lang || lang);
       setInsight(res);
+    } catch {
+      setInsightError(true);
     } finally {
       setLoadingInsight(false);
     }
@@ -271,13 +288,21 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
     onNotify('Makale hazır');
   };
 
-  const aiPurple = theme.dark ? '#A78BFA' : '#6D28D9';
-  const aiPurpleBg = theme.dark ? 'rgba(167, 139, 250, 0.2)' : 'rgba(109, 40, 217, 0.14)';
-  const bookCanvasBg = theme.dark ? '#0F131D' : '#FBF7EE';
+  // Cohesive Liravo brand accent (matches Paper terracotta & Night mint — ZERO off-brand purple clash!)
+  const brandAccent = theme.accent;
+  const brandAccentSoft = theme.accentSoft;
+  const brandAccentInk = theme.accentInk;
+  const bookCanvasBg = theme.dark ? '#0B0E15' : '#FAF6EE';
+
+  const openImportExclusive = () => {
+    setSelectedSentence(null);
+    setLibraryOpen(false);
+    setImportOpen(true);
+  };
 
   return (
     <div className="h-full flex flex-col overflow-hidden" style={{ background: bookCanvasBg }}>
-      {/* Clean Book Reader Top Bar (Matches Screenshot 6!) */}
+      {/* Clean Book Reader Top Bar (Single Upload CTA, Apple HIG 44pt Targets) */}
       <div
         className="shrink-0 px-3.5 pb-2.5 flex items-center justify-between gap-2"
         style={{
@@ -290,16 +315,20 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
           type="button"
           aria-label="Geri"
           onClick={onBack}
-          className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
+          className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
           style={{ background: theme.surface, color: theme.ink }}
         >
-          <ArrowLeft size={17} />
+          <ArrowLeft size={18} />
         </button>
 
         <button
           type="button"
-          onClick={() => setLibraryOpen(true)}
-          className="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border-0 bg-transparent cursor-pointer"
+          onClick={() => {
+            setSelectedSentence(null);
+            setImportOpen(false);
+            setLibraryOpen(true);
+          }}
+          className="flex-1 min-w-0 min-h-[44px] flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border-0 bg-transparent cursor-pointer"
           style={{ color: theme.ink }}
         >
           <span className="f-head text-[15.5px] truncate">{activeDoc?.title || 'Okuyucu'}</span>
@@ -310,21 +339,21 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
           <button
             type="button"
             aria-label="PDF veya Makale Ekle"
-            onClick={() => setImportOpen(true)}
-            className="w-9 h-9 rounded-xl flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
+            onClick={openImportExclusive}
+            className="w-11 h-11 rounded-xl flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
             style={{ background: theme.surface, color: theme.ink }}
           >
-            <FilePlus2 size={16} />
+            <FilePlus2 size={17} />
           </button>
 
           <button
             type="button"
             aria-label="AI Özet ve Analiz"
             onClick={handleOpenSummary}
-            className="w-9 h-9 rounded-xl flex items-center justify-center border-0 cursor-pointer shadow-sm transition active:scale-95"
-            style={{ background: aiPurple, color: '#FFFFFF' }}
+            className="w-11 h-11 rounded-xl flex items-center justify-center border-0 cursor-pointer shadow-sm transition active:scale-95"
+            style={{ background: brandAccent, color: brandAccentInk }}
           >
-            <Sparkles size={16} />
+            <Sparkles size={17} />
           </button>
         </div>
       </div>
@@ -333,35 +362,26 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
       <div
         className="flex-1 min-h-0 app-scroll no-scrollbar px-5 sm:px-8 py-5"
         style={{
-          paddingBottom: selectedSentence ? '355px' : 'calc(var(--safe-bottom, 0px) + 96px)',
+          paddingBottom: selectedSentence ? '365px' : 'calc(var(--safe-bottom, 0px) + 96px)',
         }}
         onClick={(e) => {
           if (e.target === e.currentTarget) setSelectedSentence(null);
         }}
       >
         <div className="max-w-xl mx-auto space-y-5">
-          {/* Compact Book Meta & Quick PDF Upload CTA */}
-          <div className="flex items-center justify-between gap-2 pb-2" style={{ borderBottom: `1px solid ${theme.border}` }}>
+          {/* Compact Book Meta (No Duplicate Upload Button!) */}
+          <div className="flex items-center justify-between gap-2 pb-2.5" style={{ borderBottom: `1px solid ${theme.border}` }}>
             <div className="min-w-0">
-              <div className="text-[12px] font-bold truncate" style={{ color: theme.mute }}>
+              <div className="text-[12.5px] font-bold truncate" style={{ color: theme.ink }}>
                 {activeDoc?.author || 'Belge'}
               </div>
-              <div className="text-[11.5px] font-medium mt-0.5" style={{ color: theme.mute }}>
-                Anlamını görmek için herhangi bir cümleye dokun
+              <div className="text-[12px] font-medium mt-0.5" style={{ color: theme.mute }}>
+                Çeviri ve açıklama için herhangi bir cümleye dokun
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="px-3 py-1.5 rounded-full text-[12px] font-bold border-0 cursor-pointer shrink-0 inline-flex items-center gap-1.5"
-              style={{ background: aiPurpleBg, color: aiPurple }}
-            >
-              <Upload size={13} />
-              <span>PDF / Metin</span>
-            </button>
           </div>
 
-          {/* Interactive Book Paragraphs */}
+          {/* Interactive Book Paragraphs (Zero Shorthand CSS Conflicts, Uniform Clean Highlight!) */}
           {(activeDoc?.paragraphs || []).map((para, pIdx) => {
             const sentences = splitParagraphIntoSentences(para);
             return (
@@ -372,8 +392,6 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
               >
                 {sentences.map((sent, sIdx) => {
                   const isSelected = selectedSentence === sent;
-                  const detected = detectPhrasesInSentence(sent);
-                  const hasIdiom = detected.length > 0;
 
                   return (
                     <span key={sIdx} className="relative inline">
@@ -382,8 +400,8 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                           className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold mr-1 align-middle select-none"
                           style={{
                             fontFamily: 'Plus Jakarta Sans, sans-serif',
-                            background: aiPurple,
-                            color: '#FFFFFF',
+                            background: brandAccent,
+                            color: brandAccentInk,
                           }}
                         >
                           <Sparkles size={9} /> AI
@@ -398,10 +416,10 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                         }}
                         className="cursor-pointer rounded-md px-0.5 transition-colors duration-150"
                         style={{
-                          background: isSelected ? aiPurpleBg : 'transparent',
-                          textDecoration: !isSelected && hasIdiom ? 'underline' : 'none',
-                          textDecorationStyle: 'dotted',
-                          textDecorationColor: theme.dark ? 'rgba(167, 139, 250, 0.45)' : 'rgba(109, 40, 217, 0.34)',
+                          background: isSelected ? brandAccentSoft : 'transparent',
+                          textDecorationLine: isSelected ? 'underline' : 'none',
+                          textDecorationStyle: 'solid',
+                          textDecorationColor: brandAccent,
                           textUnderlineOffset: '5px',
                         }}
                       >
@@ -416,14 +434,14 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
         </div>
       </div>
 
-      {/* Screenshot-6 Style 3-Tab AI Explanation Bottom Sheet (`Çeviri | Ne Anlatıyor? | Özet`) */}
+      {/* 3-Tab AI Explanation Bottom Sheet (`Çeviri | Ne Anlatıyor? | Özet`) */}
       {selectedSentence && (
         <div
           className="fixed inset-x-0 bottom-0 z-50 flex justify-center pointer-events-none"
           style={{ paddingBottom: '0px' }}
         >
           <div
-            className="pointer-events-auto w-full max-w-2xl rounded-t-[28px] shadow-2xl sheet-rise flex flex-col max-h-[56dvh]"
+            className="pointer-events-auto w-full max-w-2xl rounded-t-[28px] shadow-2xl sheet-rise flex flex-col max-h-[58dvh]"
             style={{
               background: theme.card,
               color: theme.ink,
@@ -432,17 +450,17 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
             }}
           >
             {/* Drag Handle + Close */}
-            <div className="pt-2.5 px-5 flex items-center justify-between">
-              <div className="w-8" />
+            <div className="pt-2.5 px-4 flex items-center justify-between">
+              <div className="w-10" />
               <div className="w-10 h-1 rounded-full opacity-20" style={{ background: theme.ink }} />
               <button
                 type="button"
                 aria-label="Kapat"
                 onClick={() => setSelectedSentence(null)}
-                className="w-7 h-7 rounded-full flex items-center justify-center border-0 cursor-pointer"
-                style={{ background: theme.surface, color: theme.mute }}
+                className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer"
+                style={{ background: theme.surface, color: theme.ink }}
               >
-                <X size={14} />
+                <X size={16} />
               </button>
             </div>
 
@@ -470,14 +488,14 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                         setSheetTab(tab.id);
                       }
                     }}
-                    className="py-2.5 text-[14px] font-bold bg-transparent border-0 cursor-pointer relative transition"
-                    style={{ color: active ? aiPurple : theme.mute }}
+                    className="min-h-[42px] py-2 text-[14px] font-bold bg-transparent border-0 cursor-pointer relative transition"
+                    style={{ color: active ? brandAccent : theme.mute }}
                   >
                     {tab.label}
                     {active && (
                       <span
                         className="absolute inset-x-4 bottom-0 h-[2.5px] rounded-full"
-                        style={{ background: aiPurple }}
+                        style={{ background: brandAccent }}
                       />
                     )}
                   </button>
@@ -487,43 +505,63 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
 
             {/* Sheet Scrollable Content */}
             <div className="flex-1 min-h-0 app-scroll px-5 py-3.5 space-y-3.5">
+              {insightError && (
+                <div
+                  className="p-3 rounded-2xl flex items-center justify-between gap-2 text-[13px] font-semibold"
+                  style={{ background: theme.surface, color: theme.ink }}
+                >
+                  <span>Çeviri şu an alınamadı.</span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSentence(selectedSentence, sheetTab)}
+                    className="px-3 py-1.5 rounded-full text-[12px] font-bold border-0 cursor-pointer"
+                    style={{ background: brandAccent, color: brandAccentInk }}
+                  >
+                    Tekrar Dene
+                  </button>
+                </div>
+              )}
+
               {sheetTab === 'explain' && (
                 <>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span
                         className="inline-block px-2.5 py-0.5 rounded-lg text-[11.5px] font-bold"
-                        style={{ background: aiPurpleBg, color: aiPurple }}
+                        style={{ background: brandAccentSoft, color: brandAccent }}
                       >
                         Anlık Çeviri
                       </span>
                       <button
                         type="button"
                         onClick={() => onPlayNatural(selectedSentence, activeDoc?.lang || lang)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-bold border-0 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer"
                         style={{ background: theme.surface, color: theme.ink }}
                       >
-                        <Volume2 size={13} />
+                        <Volume2 size={14} />
                         <span>Dinle</span>
                       </button>
                     </div>
                     <p className="text-[15.5px] font-semibold leading-relaxed m-0" style={{ color: theme.ink }}>
-                      {loadingInsight ? 'Çevriliyor...' : insight?.translationTr}
+                      {loadingInsight ? (
+                        <span className="inline-flex items-center gap-2 opacity-75">
+                          <Loader2 size={14} className="animate-spin" /> Çevriliyor…
+                        </span>
+                      ) : (
+                        insight?.translationTr || 'Çeviri hazırlanamadı.'
+                      )}
                     </p>
                   </div>
 
                   <div className="space-y-1.5">
                     <span
                       className="inline-block px-2.5 py-0.5 rounded-lg text-[11.5px] font-bold"
-                      style={{
-                        background: theme.dark ? 'rgba(56, 189, 248, 0.18)' : 'rgba(14, 116, 144, 0.12)',
-                        color: theme.dark ? '#38BDF8' : '#0369A1',
-                      }}
+                      style={{ background: theme.surface, color: theme.mute }}
                     >
                       AI Açıklaması
                     </span>
                     <p className="text-[14.5px] font-medium leading-relaxed m-0" style={{ color: theme.mute }}>
-                      {loadingInsight ? 'Analiz ediliyor...' : insight?.explanationTr}
+                      {loadingInsight ? 'Analiz ediliyor…' : insight?.explanationTr}
                     </p>
                   </div>
                 </>
@@ -535,22 +573,22 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                     <div className="flex items-center justify-between">
                       <span
                         className="inline-block px-2.5 py-0.5 rounded-lg text-[11.5px] font-bold"
-                        style={{ background: aiPurpleBg, color: aiPurple }}
+                        style={{ background: brandAccentSoft, color: brandAccent }}
                       >
                         Tam Çeviri
                       </span>
                       <button
                         type="button"
                         onClick={() => onPlayNatural(selectedSentence, activeDoc?.lang || lang)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-bold border-0 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer"
                         style={{ background: theme.surface, color: theme.ink }}
                       >
-                        <Volume2 size={13} />
+                        <Volume2 size={14} />
                         <span>Cümleyi Dinle</span>
                       </button>
                     </div>
                     <p className="text-[15.5px] font-semibold leading-relaxed m-0" style={{ color: theme.ink }}>
-                      {loadingInsight ? 'Çevriliyor...' : insight?.translationTr}
+                      {loadingInsight ? 'Çevriliyor…' : insight?.translationTr}
                     </p>
                   </div>
 
@@ -574,7 +612,7 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                                 </span>
                                 <span
                                   className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md shrink-0"
-                                  style={{ background: aiPurpleBg, color: aiPurple }}
+                                  style={{ background: brandAccentSoft, color: brandAccent }}
                                 >
                                   {ph.kind}
                                 </span>
@@ -586,8 +624,8 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                             <button
                               type="button"
                               onClick={() => handleSaveBestItem(ph.phrase, ph.meaningTr)}
-                              className="px-2.5 py-1 rounded-full text-[11.5px] font-bold border-0 cursor-pointer shrink-0"
-                              style={{ background: aiPurple, color: '#FFFFFF' }}
+                              className="px-3 min-h-[34px] rounded-full text-[12px] font-bold border-0 cursor-pointer shrink-0"
+                              style={{ background: brandAccent, color: brandAccentInk }}
                             >
                               Kaydet
                             </button>
@@ -612,10 +650,10 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                               key={w}
                               type="button"
                               onClick={() => handleTapWordChip(w)}
-                              className="px-2.5 py-1 rounded-full text-[13px] font-bold border-0 cursor-pointer transition"
+                              className="px-3 min-h-[34px] rounded-full text-[13px] font-bold border-0 cursor-pointer transition"
                               style={{
-                                background: isPicked ? aiPurple : theme.surface,
-                                color: isPicked ? '#FFFFFF' : theme.ink,
+                                background: isPicked ? brandAccent : theme.surface,
+                                color: isPicked ? brandAccentInk : theme.ink,
                                 borderBottom: isSaved ? `2px solid ${theme.accent}` : 'none',
                               }}
                             >
@@ -626,8 +664,8 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                       </div>
                       {tappedWord && (
                         <div
-                          className="mt-1.5 px-3 py-2 rounded-xl flex items-center justify-between text-[13.5px] font-semibold"
-                          style={{ background: aiPurpleBg, color: theme.ink }}
+                          className="mt-1.5 px-3 py-2.5 rounded-xl flex items-center justify-between text-[13.5px] font-semibold"
+                          style={{ background: brandAccentSoft, color: theme.ink }}
                         >
                           <span>
                             <strong>{tappedWord.word}</strong> → {tappedWord.tr}
@@ -636,8 +674,8 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                             <button
                               type="button"
                               onClick={() => handleSaveBestItem(tappedWord.word, tappedWord.tr)}
-                              className="text-[12px] font-bold bg-transparent border-0 cursor-pointer"
-                              style={{ color: aiPurple }}
+                              className="px-2.5 py-1 text-[12.5px] font-bold bg-transparent border-0 cursor-pointer"
+                              style={{ color: brandAccent }}
                             >
                               + Kaydet
                             </button>
@@ -654,12 +692,12 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                   <div className="space-y-1.5">
                     <span
                       className="inline-block px-2.5 py-0.5 rounded-lg text-[11.5px] font-bold"
-                      style={{ background: aiPurpleBg, color: aiPurple }}
+                      style={{ background: brandAccentSoft, color: brandAccent }}
                     >
                       Bölüm Özeti
                     </span>
                     <p className="text-[14.5px] font-medium leading-relaxed m-0" style={{ color: theme.ink }}>
-                      {loadingSummary ? 'Bölüm özetleniyor...' : docSummary || 'Özet hazırlanıyor...'}
+                      {loadingSummary ? 'Bölüm özetleniyor…' : docSummary || 'Özet hazırlanıyor…'}
                     </p>
                   </div>
 
@@ -684,8 +722,8 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                             <button
                               type="button"
                               onClick={() => handleSaveBestItem(dp.phrase, dp.meaningTr)}
-                              className="px-2.5 py-1 rounded-full text-[11.5px] font-bold border-0 cursor-pointer shrink-0"
-                              style={{ background: theme.card, color: aiPurple }}
+                              className="px-3 min-h-[34px] rounded-full text-[12px] font-bold border-0 cursor-pointer shrink-0"
+                              style={{ background: theme.card, color: brandAccent }}
                             >
                               + Ekle
                             </button>
@@ -698,12 +736,12 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
               )}
             </div>
 
-            {/* Bottom Twin Action Buttons (EXACTLY Screenshot 6: Kelime Kaydet + Bölümü Özetle!) */}
+            {/* Bottom Twin Action Buttons */}
             <div className="shrink-0 px-5 pt-2.5 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => handleSaveBestItem()}
-                className="py-3 rounded-full text-[14px] font-bold border-0 cursor-pointer inline-flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+                className="min-h-[44px] py-3 rounded-full text-[14px] font-bold border-0 cursor-pointer inline-flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
                 style={{ background: theme.surface, color: theme.ink }}
               >
                 {savedNotice ? <Check size={15} /> : <BookmarkPlus size={15} />}
@@ -713,11 +751,11 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
               <button
                 type="button"
                 onClick={handleOpenSummary}
-                className="py-3 rounded-full text-[14px] font-bold border-0 cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-sm transition active:scale-[0.98]"
-                style={{ background: aiPurple, color: '#FFFFFF' }}
+                className="min-h-[44px] py-3 rounded-full text-[14px] font-bold border-0 cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-sm transition active:scale-[0.98]"
+                style={{ background: brandAccent, color: brandAccentInk }}
               >
                 <Sparkles size={15} />
-                <span>Bölümü Özetle</span>
+                <span>{sheetTab === 'summary' && docSummary ? 'Yeniden Özetle' : 'Bölümü Özetle'}</span>
               </button>
             </div>
           </div>
@@ -738,18 +776,26 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
             <div className="w-9 h-1 rounded-full mx-auto sm:hidden opacity-20" style={{ background: theme.ink }} />
             <div className="flex items-center justify-between">
               <h2 className="f-head text-[19px] m-0">Kitaplık & PDF</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setLibraryOpen(false);
-                  setImportOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-bold border-0 cursor-pointer"
-                style={{ background: aiPurple, color: '#FFFFFF' }}
-              >
-                <FilePlus2 size={13} />
-                <span>Yeni Ekle</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openImportExclusive}
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer"
+                  style={{ background: brandAccent, color: brandAccentInk }}
+                >
+                  <FilePlus2 size={14} />
+                  <span>Yeni Ekle</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Kapat"
+                  onClick={() => setLibraryOpen(false)}
+                  className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer"
+                  style={{ background: theme.surface, color: theme.ink }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 min-h-0 app-scroll space-y-2">
@@ -760,8 +806,8 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                     key={doc.id}
                     className="p-3 rounded-2xl flex items-center justify-between gap-2"
                     style={{
-                      background: active ? aiPurpleBg : theme.surface,
-                      border: active ? `1px solid ${aiPurple}` : '1px solid transparent',
+                      background: active ? brandAccentSoft : theme.surface,
+                      border: active ? `1px solid ${brandAccent}` : '1px solid transparent',
                     }}
                   >
                     <button
@@ -773,7 +819,7 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                       className="flex-1 min-w-0 text-left bg-transparent border-0 p-0 cursor-pointer flex items-center gap-3"
                       style={{ color: theme.ink }}
                     >
-                      <FileText size={18} style={{ color: aiPurple }} className="shrink-0" />
+                      <FileText size={18} style={{ color: brandAccent }} className="shrink-0" />
                       <div className="min-w-0">
                         <div className="text-[14.5px] font-bold truncate">{doc.title}</div>
                         <div className="text-[12px] truncate" style={{ color: theme.mute }}>
@@ -786,10 +832,10 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                         type="button"
                         aria-label="Belgeyi sil"
                         onClick={() => onDeleteDocument(doc.id)}
-                        className="w-8 h-8 rounded-full flex items-center justify-center border-0 bg-transparent cursor-pointer shrink-0"
+                        className="w-10 h-10 rounded-full flex items-center justify-center border-0 bg-transparent cursor-pointer shrink-0"
                         style={{ color: theme.mute }}
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={15} />
                       </button>
                     )}
                   </div>
@@ -819,10 +865,10 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
                 type="button"
                 aria-label="Kapat"
                 onClick={() => !extractingPdf && setImportOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
+                className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer"
                 style={{ background: theme.surface, color: theme.ink }}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
@@ -838,15 +884,15 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
               type="button"
               disabled={extractingPdf}
               onClick={() => fileInputRef.current?.click()}
-              className="w-full py-3.5 px-4 rounded-2xl border-0 cursor-pointer flex items-center justify-center gap-2 text-[14px] font-bold transition active:scale-[0.98]"
-              style={{ background: aiPurpleBg, color: aiPurple }}
+              className="w-full min-h-[46px] py-3.5 px-4 rounded-2xl border-0 cursor-pointer flex items-center justify-center gap-2 text-[14px] font-bold transition active:scale-[0.98]"
+              style={{ background: brandAccentSoft, color: brandAccent }}
             >
               {extractingPdf ? (
                 <Loader2 size={16} className="animate-spin" />
               ) : (
                 <Upload size={16} />
               )}
-              <span>{extractingPdf ? 'PDF Okunuyor...' : 'Cihazdan PDF veya TXT Seç'}</span>
+              <span>{extractingPdf ? 'PDF Okunuyor…' : 'Cihazdan PDF veya TXT Seç'}</span>
             </button>
 
             <div className="flex items-center gap-2 text-[11.5px] font-bold" style={{ color: theme.mute }}>
@@ -860,7 +906,7 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
               value={importTitle}
               onChange={(e) => setImportTitle(e.target.value)}
               placeholder="Başlık (opsiyonel)"
-              className="w-full px-3.5 py-2.5 rounded-2xl text-[14px] font-semibold outline-none border-0"
+              className="w-full px-3.5 py-2.5 rounded-2xl text-[15px] font-semibold outline-none border-0"
               style={{ background: theme.surface, color: theme.ink }}
             />
 
@@ -869,15 +915,15 @@ export const DocumentReaderScreen: React.FC<DocumentReaderScreenProps> = ({
               onChange={(e) => setImportBody(e.target.value)}
               placeholder="İngilizce makale, kitap bölümü veya not yapıştır..."
               rows={4}
-              className="w-full px-3.5 py-2.5 rounded-2xl text-[14px] font-medium outline-none border-0 resize-none"
+              className="w-full px-3.5 py-2.5 rounded-2xl text-[15px] font-medium outline-none border-0 resize-none"
               style={{ background: theme.surface, color: theme.ink }}
             />
 
             <button
               type="submit"
               disabled={importBody.trim().length < 15}
-              className="w-full py-3 rounded-full text-[14px] font-bold border-0 cursor-pointer disabled:opacity-45"
-              style={{ background: aiPurple, color: '#FFFFFF' }}
+              className="w-full min-h-[46px] py-3 rounded-full text-[14.5px] font-bold border-0 cursor-pointer disabled:opacity-45"
+              style={{ background: brandAccent, color: brandAccentInk }}
             >
               Okuyucuda Aç
             </button>

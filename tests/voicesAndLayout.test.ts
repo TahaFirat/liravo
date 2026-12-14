@@ -110,6 +110,13 @@ describe('4 Distinct Neutral Voices & Safe-Area Layout Guard (v1.4.0)', () => {
     const swift = fs.readFileSync(path.resolve(process.cwd(), 'ios/App/App/CapacitorView.swift'), 'utf8');
     expect(swift).toContain('import Network');
     expect(swift).toContain('NWProtocolWebSocket.Options()');
+    expect(swift).toContain('en-US-BrianMultilingualNeural');
+    expect(swift).toContain('en-US-EmmaMultilingualNeural');
+    expect(swift).toContain('en-AU-WilliamMultilingualNeural');
+    expect(swift).toContain('en-US-AvaMultilingualNeural');
+    expect(swift).not.toContain('"-7Hz"');
+    expect(swift).not.toContain('"-6Hz"');
+    expect(swift).not.toContain('case .failed, .waiting:');
     expect(swift).toContain('sherpaOnnxOfflineTtsKokoroModelConfig');
     expect(swift).toContain('CanoraOfflineTurkishEngine');
     expect(swift).toContain('CanoraTurkishPhonemizer');

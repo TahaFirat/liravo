@@ -294,8 +294,8 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
 
   return (
     <div className="flex flex-col gap-2 h-full min-h-0">
-      {/* Mission Selector Ribbon (6 Real Scenarios) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 py-0.5">
+      {/* Mission Selector Ribbon (6 Real Scenarios with Smooth Right Fade) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 py-0.5 pr-6 fade-edge-r">
         {COACH_MISSIONS.map((m) => {
           const active = topicMode === m.id;
           return (
@@ -303,10 +303,10 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
               key={m.id}
               type="button"
               onClick={() => setTopicMode(m.id)}
-              className="px-3.5 py-1.5 rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition shrink-0"
+              className="px-3.5 min-h-[38px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition shrink-0"
               style={{
-                background: active ? theme.ink : theme.card,
-                color: active ? theme.bg : theme.ink,
+                background: active ? theme.accent : theme.card,
+                color: active ? theme.accentInk : theme.ink,
                 border: active ? '1px solid transparent' : `1px solid ${theme.border}`,
               }}
             >
@@ -316,53 +316,57 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
         })}
       </div>
 
-      {/* Compact Mission Progress & Current Goal Strip */}
+      {/* Clean 2-Row Mission Progress & Goal Header (Zero Cramped Wrapping!) */}
       <div
-        className="shrink-0 px-3.5 py-2 rounded-2xl flex items-center justify-between gap-2.5"
+        className="shrink-0 px-3.5 py-2.5 rounded-2xl space-y-2"
         style={{ background: theme.card, border: `1px solid ${theme.border}` }}
       >
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center gap-2 text-[11.5px] font-bold">
-            <span style={{ color: theme.accent }}>{missionCfg.roleTitleTr}</span>
-            <span className="opacity-30">·</span>
-            <span className="truncate" style={{ color: theme.mute }}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="text-[12.5px] font-extrabold leading-tight truncate" style={{ color: theme.accent }}>
+              {missionCfg.roleTitleTr}
+            </div>
+            <div className="text-[12px] font-medium truncate mt-0.5" style={{ color: theme.mute }}>
               {missionCompleted ? 'Görev tamamlandı!' : stageGoalTr}
-            </span>
+            </div>
           </div>
-          <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: theme.surface }}>
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{ width: `${Math.max(12, progressPct)}%`, background: theme.accent }}
-            />
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !autoSendVoice;
+                setAutoSendVoice(next);
+                onToggleAutoSendVoice?.(next);
+              }}
+              className="px-3 min-h-[36px] rounded-full text-[11.5px] font-bold border-0 cursor-pointer shrink-0 transition"
+              style={{
+                background: autoSendVoice ? theme.accentSoft : theme.surface,
+                color: autoSendVoice ? theme.accent : theme.mute,
+              }}
+              title="Mikrofon bitince otomatik gönder veya önce metin kutusunda kontrol et"
+            >
+              {autoSendVoice ? 'Oto Gönder' : 'Önce Kontrol'}
+            </button>
+
+            <button
+              type="button"
+              aria-label="Sohbeti yenile"
+              onClick={() => setResetNonce((n) => n + 1)}
+              className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
+              style={{ background: theme.surface, color: theme.ink }}
+            >
+              <RotateCcw size={14} />
+            </button>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            const next = !autoSendVoice;
-            setAutoSendVoice(next);
-            onToggleAutoSendVoice?.(next);
-          }}
-          className="px-2.5 py-1 rounded-full text-[11px] font-bold border-0 cursor-pointer shrink-0 transition"
-          style={{
-            background: autoSendVoice ? theme.accentSoft : theme.surface,
-            color: autoSendVoice ? theme.accent : theme.mute,
-          }}
-          title="Mikrofon bitince otomatik gönder veya önce metin kutusunda kontrol et"
-        >
-          {autoSendVoice ? 'Oto Gönder' : 'Önce Kontrol'}
-        </button>
-
-        <button
-          type="button"
-          aria-label="Sohbeti yenile"
-          onClick={() => setResetNonce((n) => n + 1)}
-          className="w-7 h-7 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0"
-          style={{ background: theme.surface, color: theme.mute }}
-        >
-          <RotateCcw size={13} />
-        </button>
+        <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: theme.surface }}>
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{ width: `${Math.max(14, progressPct)}%`, background: theme.accent }}
+          />
+        </div>
       </div>
 
       {/* Sculpted Chat Thread */}
@@ -467,14 +471,14 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
                     <span>{m.text}</span>
                   )}
 
-                  {/* AI Bubble Inline Controls: Listen + TR Translation Toggle */}
+                  {/* AI Bubble Inline Controls: Comfortable Touch Targets */}
                   {!isUser && (
-                    <div className="flex items-center gap-2 mt-2 pt-1.5" style={{ borderTop: `1px solid ${theme.border}` }}>
+                    <div className="flex items-center gap-2 mt-2.5 pt-2" style={{ borderTop: `1px solid ${theme.border}` }}>
                       <button
                         type="button"
                         onClick={() => onPlayNatural(m.text, 0.96)}
-                        className="inline-flex items-center gap-1 text-[11.5px] font-bold bg-transparent border-0 p-0 cursor-pointer"
-                        style={{ color: theme.accent }}
+                        className="inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-lg text-[12px] font-bold border-0 cursor-pointer transition active:scale-95"
+                        style={{ background: theme.card, color: theme.accent }}
                       >
                         <Volume2 size={13} />
                         Dinle
@@ -483,11 +487,14 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => toggleTr(m.id)}
-                          className="inline-flex items-center gap-1 text-[11.5px] font-bold bg-transparent border-0 p-0 cursor-pointer"
-                          style={{ color: showTr ? theme.accent : theme.mute }}
+                          className="inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-lg text-[12px] font-bold border-0 cursor-pointer transition active:scale-95"
+                          style={{
+                            background: showTr ? theme.accentSoft : theme.card,
+                            color: showTr ? theme.accent : theme.mute,
+                          }}
                         >
                           <Languages size={13} />
-                          {showTr ? 'Gizle' : 'TR'}
+                          {showTr ? 'Gizle' : 'TR Çeviri'}
                         </button>
                       )}
                     </div>
@@ -504,38 +511,48 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
                 </div>
               </div>
 
-              {/* Expandable Real Answer Analysis Card on User Turns */}
+              {/* Expandable Real Answer Analysis Card on User Turns (Labeled Bars!) */}
               {isUser && m.analysis && openAnalysisIds[m.id] && (
                 <div
-                  className="max-w-[92%] px-3.5 py-2.5 rounded-xl text-[12px] space-y-1.5"
+                  className="w-full max-w-[92%] px-3.5 py-3 rounded-2xl text-[12.5px] space-y-2"
                   style={{ background: theme.surface, border: `1px solid ${theme.border}`, color: theme.ink }}
                 >
-                  <div className="flex items-center justify-between gap-3 text-[11.5px] font-bold">
-                    <span style={{ color: theme.mute }}>Cevap Analizi</span>
-                    <span className="f-mono" style={{ color: theme.accent }}>
-                      Uygunluk %{m.analysis.relevanceScore} · Doğallık %{m.analysis.naturalnessScore}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="h-1.5 rounded-full overflow-hidden" style={{ background: theme.card }}>
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${m.analysis.relevanceScore}%`,
-                          background:
-                            m.analysis.relevanceScore >= 80
-                              ? '#10B981'
-                              : m.analysis.relevanceScore >= 55
-                              ? '#F59E0B'
-                              : '#EF4444',
-                        }}
-                      />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span style={{ color: theme.mute }}>Uygunluk</span>
+                        <span className="f-mono" style={{ color: theme.ink }}>
+                          %{m.analysis.relevanceScore}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full overflow-hidden" style={{ background: theme.card }}>
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${m.analysis.relevanceScore}%`,
+                            background:
+                              m.analysis.relevanceScore >= 80
+                                ? '#10B981'
+                                : m.analysis.relevanceScore >= 55
+                                ? '#F59E0B'
+                                : '#EF4444',
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-1.5 rounded-full overflow-hidden" style={{ background: theme.card }}>
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${m.analysis.naturalnessScore}%`, background: theme.accent }}
-                      />
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span style={{ color: theme.mute }}>Doğallık</span>
+                        <span className="f-mono" style={{ color: theme.accent }}>
+                          %{m.analysis.naturalnessScore}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full overflow-hidden" style={{ background: theme.card }}>
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${m.analysis.naturalnessScore}%`, background: theme.accent }}
+                        />
+                      </div>
                     </div>
                   </div>
                   <div className="font-medium leading-snug" style={{ color: theme.mute }}>
@@ -668,18 +685,32 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
         <div ref={threadEndRef} />
       </div>
 
-      {/* Dynamic Per-Turn Reply Hints */}
+      {/* Dynamic Per-Turn Reply Hints (with Clean Header & Close Button) */}
       {hintOpen && currentHints.length > 0 && (
         <div
-          className="shrink-0 p-2.5 rounded-2xl space-y-1.5 card-elevated"
+          className="shrink-0 p-3 rounded-2xl space-y-1.5 card-elevated sheet-rise"
           style={{ background: theme.card, border: `1px solid ${theme.border}` }}
         >
+          <div className="flex items-center justify-between px-1 pb-0.5">
+            <span className="text-[11.5px] font-bold uppercase tracking-wide" style={{ color: theme.mute }}>
+              Örnek Yanıtlar · Dokunarak Gönder
+            </span>
+            <button
+              type="button"
+              aria-label="İpuçlarını kapat"
+              onClick={() => setHintOpen(false)}
+              className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
+              style={{ background: theme.surface, color: theme.ink }}
+            >
+              <X size={14} />
+            </button>
+          </div>
           {currentHints.map((hint, idx) => (
             <button
               key={`${hint}-${idx}`}
               type="button"
               onClick={() => submitLearnerTurn(hint.replace(/^"|"$/g, ''), 'text')}
-              className="w-full text-left px-3 py-2 rounded-xl text-[13.5px] font-semibold border-0 cursor-pointer transition active:scale-[0.99]"
+              className="w-full text-left px-3.5 py-2.5 min-h-[42px] rounded-xl text-[13.5px] font-semibold border-0 cursor-pointer transition active:scale-[0.99]"
               style={{ background: theme.surface, color: theme.ink }}
             >
               {hint}
@@ -688,19 +719,19 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
         </div>
       )}
 
-      {/* Keyboard-Safe Input & Mic Bar (16px font prevents iOS WKWebView zoom!) */}
+      {/* Keyboard-Safe Input & High-Contrast Exact 44x44pt Apple HIG Mic Bar */}
       <div className="shrink-0 flex items-center gap-2 pt-0.5">
         <button
           type="button"
           onClick={() => setHintOpen((o) => !o)}
           aria-label="İpucu"
-          className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition"
+          className="w-[44px] h-[44px] rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
           style={{
             background: hintOpen ? theme.accent : theme.surface,
             color: hintOpen ? theme.accentInk : theme.ink,
           }}
         >
-          <HelpCircle size={18} />
+          <HelpCircle size={19} />
         </button>
 
         <input
@@ -711,7 +742,7 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
             if (e.key === 'Enter') submitLearnerTurn(input, 'text');
           }}
           placeholder="Yaz veya mikrofona dokun..."
-          className="flex-1 min-w-0 px-4 py-2.5 rounded-full text-[16px] font-medium outline-none"
+          className="flex-1 min-w-0 h-[44px] px-4 rounded-full text-[16px] font-medium outline-none"
           style={{
             background: theme.card,
             color: theme.ink,
@@ -724,23 +755,23 @@ export const VoicePracticeScreen: React.FC<VoicePracticeScreenProps> = ({
             type="button"
             aria-label="Gönder"
             onClick={() => submitLearnerTurn(input, 'text')}
-            className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0"
+            className="w-[44px] h-[44px] rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
             style={{ background: theme.accent, color: theme.accentInk }}
           >
-            <Send size={17} />
+            <Send size={18} />
           </button>
         ) : (
           <button
             type="button"
             aria-label={isListening ? 'Durdur' : 'Konuş'}
             onClick={handleToggleMic}
-            className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 transition active:scale-95"
+            className="w-[44px] h-[44px] rounded-full flex items-center justify-center border-0 cursor-pointer shrink-0 shadow-sm transition active:scale-95"
             style={{
-              background: isListening ? '#EF4444' : theme.ink,
-              color: '#FFFFFF',
+              background: isListening ? '#EF4444' : theme.accent,
+              color: isListening ? '#FFFFFF' : theme.accentInk,
             }}
           >
-            {isListening ? <MicOff size={17} /> : <Mic size={17} />}
+            {isListening ? <MicOff size={18} /> : <Mic size={18} />}
           </button>
         )}
       </div>

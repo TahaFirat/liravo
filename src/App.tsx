@@ -538,10 +538,19 @@ export function App() {
     showToast(clearedMb > 0 ? `${clearedMb} MB ses önbelleği temizlendi` : 'Ses önbelleği temizlendi');
   };
 
-  const handleCloseSettings = () => {
+  const handleCloseSettings = useCallback(() => {
     audio.stop();
     setSettingsOpen(false);
-  };
+  }, [audio]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleCloseSettings();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settingsOpen, handleCloseSettings]);
 
   if (!data || !activePodcast) {
     return (
@@ -589,7 +598,10 @@ export function App() {
           onNotify={showToast}
         />
       ) : (
-        <>
+        <div
+          aria-hidden={settingsOpen || undefined}
+          className="flex-1 min-h-0 flex flex-col overflow-hidden"
+        >
           {/* Pinned Native-App Header (NEVER scrolls under iPhone Dynamic Island / Status Bar!) */}
           {activeTab !== 2 && (
             <header
@@ -604,7 +616,7 @@ export function App() {
                   setAutoStartQuiz(false);
                   setActiveTab(0);
                 }}
-                className="flex items-center gap-2.5 bg-transparent border-0 p-0 cursor-pointer text-left min-w-0"
+                className="flex items-center gap-2.5 bg-transparent border-0 p-0 min-h-[44px] cursor-pointer text-left min-w-0"
               >
                 <SarmalLogo
                   accent={activeTheme.accent}
@@ -641,7 +653,7 @@ export function App() {
                 type="button"
                 aria-label="Ses ve ayarlar"
                 onClick={() => setSettingsOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95 shrink-0 card-elevated"
+                className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition active:scale-95 shrink-0 card-elevated"
                 style={{
                   background: activeTheme.card,
                   color: activeTheme.ink,
@@ -818,17 +830,20 @@ export function App() {
               setActiveTab(tab);
             }}
           />
-        </>
+        </div>
       )}
 
-      {/* Tactile iOS Bottom Sheet Settings */}
+      {/* Tactile iOS Bottom Sheet Settings (Cohesive Single Brand Accent + 44pt Targets) */}
       {settingsOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ayarlar"
           className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
           onClick={handleCloseSettings}
         >
           <div
-            className="w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[28px] p-5 sm:pb-5 space-y-4 shadow-2xl max-h-[86vh] overflow-y-auto no-scrollbar sheet-rise"
+            className="w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[28px] p-5 sm:pb-5 space-y-4 shadow-2xl max-h-[88vh] app-scroll sheet-rise"
             style={{
               background: activeTheme.card,
               color: activeTheme.ink,
@@ -846,10 +861,10 @@ export function App() {
                 type="button"
                 aria-label="Kapat"
                 onClick={handleCloseSettings}
-                className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
+                className="w-[44px] h-[44px] rounded-full flex items-center justify-center border-0 cursor-pointer"
                 style={{ background: activeTheme.surface, color: activeTheme.ink }}
               >
-                <X size={15} />
+                <X size={17} />
               </button>
             </div>
 
@@ -860,11 +875,11 @@ export function App() {
                 </div>
                 {activeAudioEngine && (
                   <span
-                    className="text-[10.5px] font-bold px-2 py-0.5 rounded-full"
-                    style={{ background: activeTheme.surface, color: activeTheme.accent }}
+                    className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+                    style={{ background: activeTheme.accentSoft, color: activeTheme.accent }}
                   >
                     {activeAudioEngine === 'studio-cloud'
-                      ? 'Stüdyo Ses'
+                      ? 'Stüdyo HD'
                       : activeAudioEngine === 'studio-device'
                         ? 'Cihaz İçi Nöral'
                         : 'Sistem Sesi'}
@@ -879,25 +894,25 @@ export function App() {
                       key={v.id}
                       type="button"
                       onClick={() => handlePreviewVoice(v.id, `${v.label} · ${v.subtitleTr}`)}
-                      className="px-3.5 py-2.5 rounded-2xl text-left border-0 cursor-pointer transition flex items-center justify-between gap-2"
+                      className="px-3.5 min-h-[54px] py-2.5 rounded-2xl text-left border-0 cursor-pointer transition flex items-center justify-between gap-2 active:scale-[0.98]"
                       style={{
-                        background: active ? activeTheme.ink : activeTheme.surface,
-                        color: active ? activeTheme.bg : activeTheme.ink,
+                        background: active ? activeTheme.accent : activeTheme.surface,
+                        color: active ? activeTheme.accentInk : activeTheme.ink,
                       }}
                     >
                       <div className="min-w-0">
-                        <div className="text-[13.5px] font-bold truncate">{v.label}</div>
-                        <div className="text-[11px] opacity-65 truncate">{v.subtitleTr}</div>
+                        <div className="text-[14px] font-bold truncate">{v.label}</div>
+                        <div className="text-[11.5px] opacity-80 truncate">{v.subtitleTr}</div>
                       </div>
-                      <Volume2 size={14} className="opacity-70 shrink-0" />
+                      <Volume2 size={15} className="opacity-80 shrink-0" />
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Okuma & Dinleme Ayarları (LingQ / Readle / Beelinguapp standard) */}
-            <div className="space-y-2.5 pt-2" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
+            {/* Okuma & Dinleme Ayarları */}
+            <div className="space-y-2.5 pt-2.5" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
               <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
                 Okuma & Dinleme
               </div>
@@ -914,10 +929,10 @@ export function App() {
                         key={sp.label}
                         type="button"
                         onClick={() => updateAppSetting('defaultRate', sp.value, `Hız: ${sp.label}`)}
-                        className="py-2 rounded-xl f-mono text-[12.5px] border-0 cursor-pointer transition"
+                        className="min-h-[42px] py-2 rounded-xl f-mono text-[13px] border-0 cursor-pointer transition"
                         style={{
-                          background: active ? activeTheme.ink : activeTheme.surface,
-                          color: active ? activeTheme.bg : activeTheme.ink,
+                          background: active ? activeTheme.accent : activeTheme.surface,
+                          color: active ? activeTheme.accentInk : activeTheme.ink,
                         }}
                       >
                         {sp.label}
@@ -945,10 +960,10 @@ export function App() {
                         key={fs.id}
                         type="button"
                         onClick={() => updateAppSetting('fontScale', fs.id)}
-                        className="py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
+                        className="min-h-[42px] py-2 rounded-xl text-[13px] font-bold border-0 cursor-pointer transition"
                         style={{
-                          background: active ? activeTheme.ink : activeTheme.surface,
-                          color: active ? activeTheme.bg : activeTheme.ink,
+                          background: active ? activeTheme.accent : activeTheme.surface,
+                          color: active ? activeTheme.accentInk : activeTheme.ink,
                         }}
                       >
                         {fs.label}
@@ -962,10 +977,10 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => updateAppSetting('autoAdvance', !appSettings.autoAdvance)}
-                  className="px-3 py-2.5 rounded-xl text-left border-0 cursor-pointer flex items-center justify-between gap-2"
+                  className="px-3 min-h-[44px] py-2.5 rounded-xl text-left border-0 cursor-pointer flex items-center justify-between gap-2"
                   style={{ background: activeTheme.surface, color: activeTheme.ink }}
                 >
-                  <span className="text-[12px] font-bold">Oto İlerlet</span>
+                  <span className="text-[12.5px] font-bold">Oto İlerlet</span>
                   <span
                     className="text-[11px] font-extrabold px-2 py-0.5 rounded-full"
                     style={{
@@ -979,10 +994,10 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => updateAppSetting('showTranslations', !appSettings.showTranslations)}
-                  className="px-3 py-2.5 rounded-xl text-left border-0 cursor-pointer flex items-center justify-between gap-2"
+                  className="px-3 min-h-[44px] py-2.5 rounded-xl text-left border-0 cursor-pointer flex items-center justify-between gap-2"
                   style={{ background: activeTheme.surface, color: activeTheme.ink }}
                 >
-                  <span className="text-[12px] font-bold">TR Çeviri</span>
+                  <span className="text-[12.5px] font-bold">TR Çeviri</span>
                   <span
                     className="text-[11px] font-extrabold px-2 py-0.5 rounded-full"
                     style={{
@@ -996,8 +1011,8 @@ export function App() {
               </div>
             </div>
 
-            {/* Konuşma Koçu Ayarları (Langua / Speak / Praktika standard) */}
-            <div className="space-y-2.5 pt-2" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
+            {/* Konuşma Koçu Ayarları */}
+            <div className="space-y-2.5 pt-2.5" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
               <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
                 Konuşma Koçu
               </div>
@@ -1006,10 +1021,10 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => updateAppSetting('coachCadence', 'natural', 'Doğal sohbet akışı')}
-                  className="py-2 rounded-xl text-[12px] font-bold border-0 cursor-pointer transition"
+                  className="min-h-[42px] py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
                   style={{
-                    background: appSettings.coachCadence === 'natural' ? activeTheme.ink : activeTheme.surface,
-                    color: appSettings.coachCadence === 'natural' ? activeTheme.bg : activeTheme.ink,
+                    background: appSettings.coachCadence === 'natural' ? activeTheme.accent : activeTheme.surface,
+                    color: appSettings.coachCadence === 'natural' ? activeTheme.accentInk : activeTheme.ink,
                   }}
                 >
                   Doğal (Az Soru)
@@ -1017,10 +1032,10 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => updateAppSetting('coachCadence', 'guided', 'Rehberli sohbet akışı')}
-                  className="py-2 rounded-xl text-[12px] font-bold border-0 cursor-pointer transition"
+                  className="min-h-[42px] py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
                   style={{
-                    background: appSettings.coachCadence === 'guided' ? activeTheme.ink : activeTheme.surface,
-                    color: appSettings.coachCadence === 'guided' ? activeTheme.bg : activeTheme.ink,
+                    background: appSettings.coachCadence === 'guided' ? activeTheme.accent : activeTheme.surface,
+                    color: appSettings.coachCadence === 'guided' ? activeTheme.accentInk : activeTheme.ink,
                   }}
                 >
                   Rehberli
@@ -1031,7 +1046,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => updateAppSetting('autoSendVoice', true)}
-                  className="py-2 rounded-xl text-[12px] font-bold border-0 cursor-pointer transition"
+                  className="min-h-[42px] py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
                   style={{
                     background: appSettings.autoSendVoice ? activeTheme.accent : activeTheme.surface,
                     color: appSettings.autoSendVoice ? activeTheme.accentInk : activeTheme.ink,
@@ -1042,7 +1057,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => updateAppSetting('autoSendVoice', false)}
-                  className="py-2 rounded-xl text-[12px] font-bold border-0 cursor-pointer transition"
+                  className="min-h-[42px] py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
                   style={{
                     background: !appSettings.autoSendVoice ? activeTheme.accent : activeTheme.surface,
                     color: !appSettings.autoSendVoice ? activeTheme.accentInk : activeTheme.ink,
@@ -1054,7 +1069,7 @@ export function App() {
             </div>
 
             {/* Öğrenme & Hedef */}
-            <div className="space-y-2.5 pt-2" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
+            <div className="space-y-2.5 pt-2.5" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
               <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
                 Dil, Seviye & Hedef
               </div>
@@ -1066,7 +1081,7 @@ export function App() {
                       key={lk}
                       type="button"
                       onClick={() => handleSelectLang(lk)}
-                      className="py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
+                      className="min-h-[42px] py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
                       style={{
                         background: active ? activeTheme.accent : activeTheme.surface,
                         color: active ? activeTheme.accentInk : activeTheme.ink,
@@ -1086,10 +1101,10 @@ export function App() {
                       key={lvl}
                       type="button"
                       onClick={() => handleChangeCefr(lvl)}
-                      className="py-1.5 rounded-xl f-mono text-[12.5px] border-0 cursor-pointer transition"
+                      className="min-h-[40px] py-1.5 rounded-xl f-mono text-[13px] border-0 cursor-pointer transition"
                       style={{
-                        background: active ? activeTheme.ink : activeTheme.surface,
-                        color: active ? activeTheme.bg : activeTheme.ink,
+                        background: active ? activeTheme.accent : activeTheme.surface,
+                        color: active ? activeTheme.accentInk : activeTheme.ink,
                       }}
                     >
                       {lvl}
@@ -1106,10 +1121,10 @@ export function App() {
                       key={mins}
                       type="button"
                       onClick={() => handleChangeDailyGoal(mins)}
-                      className="py-1.5 rounded-xl f-mono text-[11.5px] border-0 cursor-pointer transition"
+                      className="min-h-[40px] py-1.5 rounded-xl f-mono text-[12px] border-0 cursor-pointer transition"
                       style={{
-                        background: active ? activeTheme.ink : activeTheme.surface,
-                        color: active ? activeTheme.bg : activeTheme.ink,
+                        background: active ? activeTheme.accent : activeTheme.surface,
+                        color: active ? activeTheme.accentInk : activeTheme.ink,
                       }}
                     >
                       {mins} dk
@@ -1120,7 +1135,7 @@ export function App() {
             </div>
 
             {/* Görünüm & Depolama */}
-            <div className="space-y-2.5 pt-2" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
+            <div className="space-y-2.5 pt-2.5" style={{ borderTop: `1px solid ${activeTheme.border}` }}>
               <div className="text-[12px] font-bold uppercase tracking-wide" style={{ color: activeTheme.mute }}>
                 Tema & Depolama
               </div>
@@ -1132,10 +1147,10 @@ export function App() {
                       key={tk}
                       type="button"
                       onClick={() => handleSelectTheme(tk)}
-                      className="py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
+                      className="min-h-[42px] py-2 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer transition"
                       style={{
-                        background: active ? activeTheme.ink : activeTheme.surface,
-                        color: active ? activeTheme.bg : activeTheme.ink,
+                        background: active ? activeTheme.accent : activeTheme.surface,
+                        color: active ? activeTheme.accentInk : activeTheme.ink,
                       }}
                     >
                       {THEMES[tk].label}
@@ -1147,7 +1162,7 @@ export function App() {
               <button
                 type="button"
                 onClick={handleClearAudioCache}
-                className="w-full px-3.5 py-2.5 rounded-xl text-[12.5px] font-bold border-0 cursor-pointer flex items-center justify-center gap-2 transition"
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-[13px] font-bold border-0 cursor-pointer flex items-center justify-center gap-2 transition"
                 style={{ background: activeTheme.surface, color: activeTheme.ink }}
               >
                 <Trash2 size={14} style={{ color: activeTheme.mute }} />
@@ -1156,16 +1171,16 @@ export function App() {
             </div>
 
             <div
-              className="pt-3 flex items-center justify-between text-[12px] font-semibold"
+              className="pt-3 flex items-center justify-between text-[12.5px] font-semibold"
               style={{ borderTop: `1px solid ${activeTheme.border}`, color: activeTheme.mute }}
             >
-              <span>Liravo v1.5</span>
-              <div className="flex items-center gap-3">
+              <span>Liravo v1.6</span>
+              <div className="flex items-center gap-4">
                 <a
                   href="https://tahafirat.github.io/liravo/privacy.html"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="no-underline"
+                  className="no-underline py-2"
                   style={{ color: activeTheme.accent }}
                 >
                   Gizlilik
@@ -1174,7 +1189,7 @@ export function App() {
                   href="https://tahafirat.github.io/liravo/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="no-underline"
+                  className="no-underline py-2"
                   style={{ color: activeTheme.accent }}
                 >
                   Destek

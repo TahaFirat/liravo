@@ -210,8 +210,8 @@ final class EdgeSmokeClient: NSObject {
                 }
             case .failed(let e):
                 finish(false, "nw-failed:\(e)")
-            case .waiting(let e):
-                finish(false, "nw-waiting:\(e)")
+            case .cancelled:
+                finish(false, "nw-cancelled")
             default:
                 break
             }
@@ -226,10 +226,10 @@ final class EdgeSmokeClient: NSObject {
 }
 
 let voices: [(String, String, String, String)] = [
-    ("voice_1", "tr-TR-AhmetNeural", "+0Hz", "+0%"),
-    ("voice_2", "tr-TR-EmelNeural", "+0Hz", "+0%"),
-    ("voice_3", "tr-TR-AhmetNeural", "-7Hz", "-4%"),
-    ("voice_4", "tr-TR-EmelNeural", "-6Hz", "-4%"),
+    ("voice_1", "en-US-BrianMultilingualNeural", "+0Hz", "+0%"),
+    ("voice_2", "en-US-EmmaMultilingualNeural", "+0Hz", "+0%"),
+    ("voice_3", "en-AU-WilliamMultilingualNeural", "+0Hz", "+0%"),
+    ("voice_4", "en-US-AvaMultilingualNeural", "+0Hz", "+0%"),
 ]
 let sample = "Merhaba, bugün yeni hikâyeni birlikte dinleyelim."
 var hashes = Set<String>()

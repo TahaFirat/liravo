@@ -143,6 +143,16 @@ describe('Multi-Turn AI Conversation Coach & Relevance Analysis (v1.4.0)', () =>
     expect(grammar.qualityBadge).toBe('İpucu');
     expect(grammar.naturalUpgrade).toBe('I totally agree');
     expect(grammar.analysis.grammarOk).toBe(false);
+
+    const pastFix = evaluateCoachTurn({
+      learnerText: 'Yesterday I go to the park and see my friends.',
+      lang: 'en',
+      mission: 'free',
+      turnIndex: 1,
+      usedReplyIds: [],
+      inputMode: 'text',
+    });
+    expect(pastFix.naturalUpgrade).toBe('Yesterday I went to the park and saw my friends.');
   });
 
   it('supports all 6 missions across all 4 languages cleanly', () => {

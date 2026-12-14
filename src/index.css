@@ -40,12 +40,24 @@
   }
 }
 
-/* Native App Inner Scroll Container (smooth iOS momentum inside locked shell!) */
+/* Native App Inner Scroll Container (smooth iOS momentum inside locked shell, zero desktop scrollbars!) */
 .app-scroll {
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.app-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Smooth right-edge fade mask for horizontal pill ribbons & carousels */
+.fade-edge-r {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
 }
 
 /* Modern Apple / Linear Display Typography */

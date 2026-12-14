@@ -32,10 +32,10 @@ export const VOICE_CATALOG: VoiceCatalogEntry[] = [
     engine: 'local-gpu-studio',
     taglineTr: 'Klasik Ton',
     kokoroVoice: 'bm_george',
-    neuralVoice: 'en-GB-RyanNeural',
-    fallbackEnglishVoice: 'en-US-BrianMultilingualNeural',
+    neuralVoice: 'en-US-BrianMultilingualNeural',
+    fallbackEnglishVoice: 'en-GB-RyanNeural',
     turkishMaleVoice: 'mert',
-    edgeTurkishFallback: 'tr-TR-AhmetNeural',
+    edgeTurkishFallback: 'en-US-BrianMultilingualNeural',
   },
   {
     id: 'voice_2',
@@ -44,10 +44,10 @@ export const VOICE_CATALOG: VoiceCatalogEntry[] = [
     engine: 'local-gpu-studio',
     taglineTr: 'Berrak Ton',
     kokoroVoice: 'af_heart',
-    neuralVoice: 'en-US-AriaNeural',
-    fallbackEnglishVoice: 'en-GB-SoniaNeural',
+    neuralVoice: 'en-US-EmmaMultilingualNeural',
+    fallbackEnglishVoice: 'en-US-AriaNeural',
     turkishMaleVoice: 'kerem',
-    edgeTurkishFallback: 'tr-TR-EmelNeural',
+    edgeTurkishFallback: 'en-US-EmmaMultilingualNeural',
   },
   {
     id: 'voice_3',
@@ -56,10 +56,10 @@ export const VOICE_CATALOG: VoiceCatalogEntry[] = [
     engine: 'local-gpu-studio',
     taglineTr: 'Derin Ton',
     kokoroVoice: 'bm_lewis',
-    neuralVoice: 'en-US-AndrewMultilingualNeural',
-    fallbackEnglishVoice: 'en-GB-RyanNeural',
+    neuralVoice: 'en-AU-WilliamMultilingualNeural',
+    fallbackEnglishVoice: 'en-US-BrianMultilingualNeural',
     turkishMaleVoice: 'demir',
-    edgeTurkishFallback: 'tr-TR-AhmetNeural',
+    edgeTurkishFallback: 'en-AU-WilliamMultilingualNeural',
   },
   {
     id: 'voice_4',
@@ -68,10 +68,10 @@ export const VOICE_CATALOG: VoiceCatalogEntry[] = [
     engine: 'local-gpu-studio',
     taglineTr: 'Sakin Ton',
     kokoroVoice: 'bf_emma',
-    neuralVoice: 'en-GB-SoniaNeural',
-    fallbackEnglishVoice: 'en-US-AriaNeural',
+    neuralVoice: 'en-US-AvaMultilingualNeural',
+    fallbackEnglishVoice: 'en-GB-SoniaNeural',
     turkishMaleVoice: 'kaan',
-    edgeTurkishFallback: 'tr-TR-EmelNeural',
+    edgeTurkishFallback: 'en-US-AvaMultilingualNeural',
   },
 ];
 
@@ -564,21 +564,23 @@ function polishSpokenText(text: string, lang: string): string {
   return clean;
 }
 
-function buildEdgeProsody(speedNum: number, lang: string) {
+function buildEdgeProsody(speedNum: number, _lang: string) {
   const pct = Math.max(-28, Math.min(28, Math.round((speedNum - 1) * 100)));
   const rate = `${pct >= 0 ? '+' : ''}${pct}%`;
-  const pitch = lang === 'tr' ? '-1Hz' : '+0Hz';
-  return { rate, pitch };
+  return { rate, pitch: '+0Hz' };
 }
 
 function resolveEdgeVoiceForLang(
   entry: VoiceCatalogEntry,
   lang: string
 ): { primary: string; fallback?: string } {
-  if (lang === 'tr') return { primary: entry.edgeTurkishFallback };
-  if (lang === 'ja') return { primary: 'ja-JP-KeitaNeural' };
-  if (lang === 'es') return { primary: 'es-ES-AlvaroNeural' };
-  if (lang === 'de') return { primary: 'de-DE-ConradNeural' };
+  if (lang === 'tr') {
+    const trBackup = entry.gender === 'female' ? 'tr-TR-EmelNeural' : 'tr-TR-AhmetNeural';
+    return { primary: entry.edgeTurkishFallback, fallback: trBackup };
+  }
+  if (lang === 'ja') return { primary: entry.gender === 'female' ? 'ja-JP-NanamiNeural' : 'ja-JP-KeitaNeural' };
+  if (lang === 'es') return { primary: entry.neuralVoice, fallback: 'es-ES-AlvaroNeural' };
+  if (lang === 'de') return { primary: entry.neuralVoice, fallback: 'de-DE-ConradNeural' };
   return { primary: entry.neuralVoice, fallback: entry.fallbackEnglishVoice };
 }
 
@@ -613,7 +615,7 @@ export async function synthesizeNaturalSpeech(params: {
 
   const hash = crypto
     .createHash('sha256')
-    .update(`v8|${voiceKey}|${speedNum.toFixed(2)}|${cleanText}`)
+    .update(`v9-multi|${voiceKey}|${speedNum.toFixed(2)}|${cleanText}`)
     .digest('hex')
     .slice(0, 24);
 

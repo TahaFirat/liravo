@@ -259,18 +259,32 @@ const SwipeableWordRow: React.FC<SwipeableWordRowProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          aria-label={`${item.chunkText} düzenle`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onEdit();
-          }}
-          className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95 shrink-0"
-          style={{ background: theme.surface, color: theme.mute }}
-        >
-          <Pencil size={13} />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            aria-label={`${item.chunkText} sesli dinle`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlay();
+            }}
+            className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95 shrink-0"
+            style={{ background: theme.accentSoft, color: theme.accent }}
+          >
+            <Volume2 size={15} />
+          </button>
+          <button
+            type="button"
+            aria-label={`${item.chunkText} düzenle`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit();
+            }}
+            className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95 shrink-0"
+            style={{ background: theme.surface, color: theme.mute }}
+          >
+            <Pencil size={14} />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -327,6 +341,16 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
   useEffect(() => {
     setPage(1);
   }, [search, filter, lang]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (modalOpen) setModalOpen(false);
+      else if (menuOpen) setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modalOpen, menuOpen]);
 
   useEffect(() => {
     return () => {
@@ -544,56 +568,67 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
   // ==================== ACTIVE RECALL STUDY VIEW ====================
   if (studyOpen) {
     const card = studyQueue[studyIdx];
-    const clozeHint = card ? maskPhraseInSentence(card.exampleSentence, card.chunkText) : null;
+    const studyProgressPct = sessionDone
+      ? 100
+      : Math.round(((studyIdx + 1) / Math.max(1, studyQueue.length)) * 100);
 
     return (
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="f-mono text-[13px]" style={{ color: theme.mute }}>
-            {sessionDone
-              ? studyMode === 'quiz'
-                ? `${quizCorrectCount}/${studyQueue.length}`
-                : 'TAMAMLANDI'
-              : `${studyIdx + 1} / ${studyQueue.length}`}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="f-mono text-[13px]" style={{ color: theme.mute }}>
+              {sessionDone
+                ? studyMode === 'quiz'
+                  ? `${quizCorrectCount}/${studyQueue.length}`
+                  : 'TAMAMLANDI'
+                : `${studyIdx + 1} / ${studyQueue.length}`}
+            </div>
+
+            {!sessionDone && (
+              <div className="flex p-1 rounded-full" style={{ background: theme.surface }}>
+                {(
+                  [
+                    ['flashcard', 'Kart'],
+                    ['quiz', 'Test'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setStudyMode(m);
+                      setFlipped(false);
+                      setQuizPicked(null);
+                    }}
+                    className="px-4 min-h-[34px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition"
+                    style={{
+                      background: studyMode === m ? theme.card : 'transparent',
+                      color: studyMode === m ? theme.ink : theme.mute,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setStudyOpen(false)}
+              className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer"
+              style={{ background: theme.surface, color: theme.ink }}
+              aria-label="Çalışmayı kapat"
+            >
+              <X size={17} />
+            </button>
           </div>
 
-          {!sessionDone && (
-            <div className="flex p-0.5 rounded-full" style={{ background: theme.surface }}>
-              {(
-                [
-                  ['flashcard', 'Kart'],
-                  ['quiz', 'Test'],
-                ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    setStudyMode(m);
-                    setFlipped(false);
-                    setQuizPicked(null);
-                  }}
-                  className="px-3 py-1 rounded-full text-[12px] font-bold border-0 cursor-pointer transition"
-                  style={{
-                    background: studyMode === m ? theme.card : 'transparent',
-                    color: studyMode === m ? theme.ink : theme.mute,
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setStudyOpen(false)}
-            className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer"
-            style={{ background: theme.surface, color: theme.ink }}
-            aria-label="Çalışmayı kapat"
-          >
-            <X size={16} />
-          </button>
+          <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: theme.surface }}>
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${studyProgressPct}%`, background: theme.accent }}
+            />
+          </div>
         </div>
 
         {sessionDone ? (
@@ -608,13 +643,13 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
               <Check size={24} />
             </div>
             <h2 className="f-head text-[24px] m-0" style={{ color: theme.ink }}>
-              {studyMode === 'quiz' ? `${quizCorrectCount} / ${studyQueue.length}` : 'Tamamlandı'}
+              {studyMode === 'quiz' ? `${quizCorrectCount} / ${studyQueue.length}` : 'Harika İş!'}
             </h2>
             <button
               type="button"
               onClick={() => setStudyOpen(false)}
-              className="px-5 py-2.5 rounded-full text-[14px] font-bold border-0 cursor-pointer"
-              style={{ background: theme.ink, color: theme.bg }}
+              className="px-6 min-h-[44px] py-2.5 rounded-full text-[14px] font-bold border-0 cursor-pointer"
+              style={{ background: theme.accent, color: theme.accentInk }}
             >
               Tamam
             </button>
@@ -631,16 +666,16 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
               >
                 {card.cefrLevel}
               </span>
-              <div className="f-head text-[28px] leading-snug" style={{ color: theme.ink }}>
+              <div className="f-head text-[26px] leading-snug" style={{ color: theme.ink }}>
                 {card.chunkText}
               </div>
               <button
                 type="button"
                 onClick={() => onPlayNatural(card.chunkText)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-bold border-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 min-h-[40px] rounded-full text-[13.5px] font-bold border-0 cursor-pointer"
                 style={{ background: theme.accentSoft, color: theme.accent }}
               >
-                <Volume2 size={14} /> Dinle
+                <Volume2 size={15} /> Dinle
               </button>
             </div>
 
@@ -665,7 +700,7 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
                     type="button"
                     disabled={Boolean(quizPicked)}
                     onClick={() => handleQuizChoice(opt, card)}
-                    className="px-4 py-3 rounded-xl text-left text-[15px] font-semibold cursor-pointer transition"
+                    className="px-4 min-h-[48px] py-3 rounded-xl text-left text-[15px] font-semibold cursor-pointer transition"
                     style={{
                       background: bg,
                       color: fg,
@@ -682,8 +717,8 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
               <button
                 type="button"
                 onClick={advanceQuizCard}
-                className="w-full py-3 rounded-xl text-[14.5px] font-bold border-0 cursor-pointer"
-                style={{ background: theme.ink, color: theme.bg }}
+                className="w-full min-h-[46px] py-3 rounded-xl text-[14.5px] font-bold border-0 cursor-pointer"
+                style={{ background: theme.accent, color: theme.accentInk }}
               >
                 {studyIdx + 1 >= studyQueue.length ? 'Bitir' : 'Sonraki'}
               </button>
@@ -692,61 +727,58 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
         ) : (
           card && (
             <div className="space-y-3.5">
+              {/* Zero Nested Buttons + Fixed Height + Unspoiled Active Recall Front */}
               <div
-                onClick={() => setFlipped((f) => !f)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') setFlipped((f) => !f);
-                }}
-                className="p-6 rounded-2xl min-h-[240px] flex flex-col items-center justify-center text-center gap-3.5 cursor-pointer transition"
+                className="p-6 rounded-2xl min-h-[290px] flex flex-col items-center justify-between text-center gap-4 card-elevated"
                 style={{ background: theme.card, border: `1px solid ${theme.border}` }}
               >
-                <span
-                  className="f-mono px-2.5 py-0.5 rounded-md text-[11.5px]"
-                  style={{ background: theme.surface, color: theme.mute }}
-                >
-                  {card.cefrLevel}
-                </span>
-
-                <div className="f-head text-[28px] leading-snug" style={{ color: theme.ink }}>
-                  {card.chunkText}
+                <div className="w-full flex items-center justify-between">
+                  <span
+                    className="f-mono px-2.5 py-0.5 rounded-md text-[11.5px]"
+                    style={{ background: theme.surface, color: theme.mute }}
+                  >
+                    {card.cefrLevel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onPlayNatural(flipped ? card.exampleSentence || card.chunkText : card.chunkText)
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-full text-[13px] font-bold border-0 cursor-pointer transition active:scale-95"
+                    style={{ background: theme.accentSoft, color: theme.accent }}
+                  >
+                    <Volume2 size={15} /> Dinle
+                  </button>
                 </div>
 
-                {!flipped && clozeHint && (
-                  <p className="text-[15px] m-0 max-w-md" style={{ color: theme.mute }}>
-                    “{clozeHint}”
-                  </p>
-                )}
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPlayNatural(flipped ? card.exampleSentence || card.chunkText : card.chunkText);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13.5px] font-bold border-0 cursor-pointer"
-                  style={{ background: theme.accentSoft, color: theme.accent }}
-                >
-                  <Volume2 size={15} /> Dinle
-                </button>
-
-                {flipped ? (
-                  <div
-                    className="w-full pt-3.5 mt-1 space-y-1.5"
-                    style={{ borderTop: `1px solid ${theme.border}` }}
-                  >
-                    <div className="text-[19px] font-bold" style={{ color: theme.accent }}>
-                      {card.translationTr}
-                    </div>
-                    {card.exampleSentence &&
-                      card.exampleSentence.toLowerCase() !== card.chunkText.toLowerCase() && (
-                        <p className="text-[14.5px] m-0 italic" style={{ color: theme.mute }}>
-                          “{card.exampleSentence}”
-                        </p>
-                      )}
+                <div className="flex-1 flex flex-col items-center justify-center gap-3 w-full py-2">
+                  <div className="f-head text-[28px] leading-snug" style={{ color: theme.ink }}>
+                    {card.chunkText}
                   </div>
-                ) : null}
+
+                  {flipped ? (
+                    <div
+                      className="w-full pt-4 mt-1 space-y-2"
+                      style={{ borderTop: `1px solid ${theme.border}` }}
+                    >
+                      <div className="text-[20px] font-bold" style={{ color: theme.accent }}>
+                        {card.translationTr}
+                      </div>
+                      {card.exampleSentence &&
+                        card.exampleSentence.toLowerCase() !== card.chunkText.toLowerCase() && (
+                          <p className="text-[14.5px] m-0 leading-relaxed" style={{ color: theme.mute }}>
+                            “{card.exampleSentence}”
+                          </p>
+                        )}
+                    </div>
+                  ) : (
+                    <p className="text-[13px] font-medium m-0" style={{ color: theme.mute }}>
+                      Türkçe anlamını aklından tahmin et
+                    </p>
+                  )}
+                </div>
+
+                <div className="h-1" />
               </div>
 
               {flipped ? (
@@ -754,34 +786,37 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => handleGrade('again')}
-                    className="py-3 rounded-xl text-[14px] font-bold border-0 cursor-pointer"
+                    className="min-h-[54px] py-2.5 rounded-xl border-0 cursor-pointer flex flex-col items-center justify-center gap-0.5 transition active:scale-95"
                     style={{ background: theme.surface, color: theme.ink }}
                   >
-                    Tekrar
+                    <span className="text-[14px] font-bold">Tekrar</span>
+                    <span className="text-[11px] font-medium opacity-65">10 dk</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleGrade('hard')}
-                    className="py-3 rounded-xl text-[14px] font-bold border-0 cursor-pointer"
+                    className="min-h-[54px] py-2.5 rounded-xl border-0 cursor-pointer flex flex-col items-center justify-center gap-0.5 transition active:scale-95"
                     style={{ background: theme.accentSoft, color: theme.accent }}
                   >
-                    Zorlandım
+                    <span className="text-[14px] font-bold">Zor</span>
+                    <span className="text-[11px] font-semibold opacity-80">1 gün</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleGrade('good')}
-                    className="py-3 rounded-xl text-[14px] font-bold border-0 cursor-pointer"
-                    style={{ background: theme.ink, color: theme.bg }}
+                    className="min-h-[54px] py-2.5 rounded-xl border-0 cursor-pointer flex flex-col items-center justify-center gap-0.5 transition active:scale-95"
+                    style={{ background: theme.accent, color: theme.accentInk }}
                   >
-                    Biliyorum
+                    <span className="text-[14px] font-bold">Biliyorum</span>
+                    <span className="text-[11px] font-semibold opacity-85">4 gün</span>
                   </button>
                 </div>
               ) : (
                 <button
                   type="button"
                   onClick={() => setFlipped(true)}
-                  className="w-full py-3 rounded-xl text-[14.5px] font-bold border-0 cursor-pointer"
-                  style={{ background: theme.ink, color: theme.bg }}
+                  className="w-full min-h-[48px] py-3 rounded-xl text-[15px] font-bold border-0 cursor-pointer transition active:scale-[0.99]"
+                  style={{ background: theme.accent, color: theme.accentInk }}
                 >
                   Cevabı Göster
                 </button>
@@ -808,14 +843,25 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Ara..."
-            className="w-full pl-9 pr-3 py-2 rounded-full text-[14px] font-medium outline-none"
+            placeholder="Kelime veya anlam ara..."
+            className="w-full h-11 pl-10 pr-9 rounded-full text-[15px] font-medium outline-none"
             style={{
               background: theme.card,
               color: theme.ink,
               border: `1px solid ${theme.border}`,
             }}
           />
+          {search && (
+            <button
+              type="button"
+              aria-label="Aramayı temizle"
+              onClick={() => setSearch('')}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
+              style={{ background: theme.surface, color: theme.ink }}
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -823,20 +869,20 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
             type="button"
             aria-label="Yeni kelime ekle"
             onClick={openAddModal}
-            className="w-9 h-9 sm:w-auto sm:px-3.5 rounded-full inline-flex items-center justify-center gap-1 text-[13px] font-bold border-0 cursor-pointer transition active:scale-95"
+            className="w-11 h-11 sm:w-auto sm:px-3.5 rounded-full inline-flex items-center justify-center gap-1 text-[13px] font-bold border-0 cursor-pointer transition active:scale-95"
             style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span className="hidden sm:inline">Ekle</span>
           </button>
 
           <button
             type="button"
             onClick={() => startStudySession('flashcard')}
-            className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-full text-[13px] font-bold border-0 cursor-pointer transition active:scale-95"
+            className="inline-flex items-center gap-1.5 px-4 h-11 rounded-full text-[13.5px] font-bold border-0 cursor-pointer transition active:scale-95"
             style={{ background: theme.accent, color: theme.accentInk }}
           >
-            <BookOpenCheck size={14} />
+            <BookOpenCheck size={15} />
             <span>Çalış</span>
           </button>
 
@@ -845,10 +891,10 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
               type="button"
               aria-label="Diğer seçenekler"
               onClick={() => setMenuOpen((o) => !o)}
-              className="w-9 h-9 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
+              className="w-11 h-11 rounded-full flex items-center justify-center border-0 cursor-pointer transition active:scale-95"
               style={{ background: theme.card, color: theme.ink, border: `1px solid ${theme.border}` }}
             >
-              <MoreHorizontal size={16} />
+              <MoreHorizontal size={17} />
             </button>
             {menuOpen && (
               <div
@@ -889,9 +935,9 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
         </div>
       </div>
 
-      {/* Single-Line Scrollable Filter Strip */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+      {/* Single-Line Scrollable Filter Strip + Mastery Legend */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6 fade-edge-r">
           {FILTERS.map((f) => {
             const active = filter === f.k;
             return (
@@ -899,10 +945,10 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
                 key={f.k}
                 type="button"
                 onClick={() => setFilter(f.k)}
-                className="px-3 py-1 rounded-full text-[12px] font-bold border-0 cursor-pointer transition shrink-0"
+                className="px-3.5 min-h-[36px] rounded-full text-[12.5px] font-bold border-0 cursor-pointer transition shrink-0"
                 style={{
-                  background: active ? theme.ink : theme.card,
-                  color: active ? theme.bg : theme.ink,
+                  background: active ? theme.accent : theme.card,
+                  color: active ? theme.accentInk : theme.ink,
                   border: active ? '1px solid transparent' : `1px solid ${theme.border}`,
                 }}
               >
@@ -911,6 +957,26 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
             );
           })}
         </div>
+
+        {vault.length > 0 && (
+          <div className="flex items-center justify-between px-1 text-[11px] font-semibold" style={{ color: theme.mute }}>
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                Öğrenildi
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full" style={{ background: theme.accent }} />
+                Tekrar
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                Yeni
+              </span>
+            </div>
+            <span>Silmek için kaydır</span>
+          </div>
+        )}
       </div>
 
       {/* Unified Compact Swipeable Word List */}
@@ -928,10 +994,23 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
               : 'Arama filtresini temizleyebilir veya yeni kelime ekleyebilirsin.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {(search || filter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setFilter('all');
+                }}
+                className="inline-flex items-center gap-1.5 px-4 min-h-[42px] rounded-full text-[13px] font-bold border-0 cursor-pointer"
+                style={{ background: theme.surface, color: theme.ink }}
+              >
+                <X size={14} /> Aramayı Temizle
+              </button>
+            )}
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-bold border-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 min-h-[42px] rounded-full text-[13px] font-bold border-0 cursor-pointer"
               style={{ background: theme.accent, color: theme.accentInk }}
             >
               <Plus size={14} /> Kelime Ekle
@@ -940,7 +1019,7 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
               <button
                 type="button"
                 onClick={onRestoreSamples}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-bold border-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 min-h-[42px] rounded-full text-[13px] font-bold border-0 cursor-pointer"
                 style={{ background: theme.surface, color: theme.ink }}
               >
                 <Sparkles size={13} /> Örnekleri Yükle
@@ -1038,114 +1117,142 @@ export const SavedScreen: React.FC<SavedScreenProps> = ({
               </h2>
               <button
                 type="button"
+                aria-label="Kapat"
                 onClick={() => setModalOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center border-0 cursor-pointer"
+                className="w-10 h-10 rounded-full flex items-center justify-center border-0 cursor-pointer"
                 style={{ background: theme.surface, color: theme.ink }}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
-            <div className="flex gap-2">
+            <div className="space-y-1">
+              <label className="text-[12px] font-bold block" style={{ color: theme.mute }}>
+                Kelime veya Kalıp
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={formWord}
+                  onChange={(e) => setFormWord(e.target.value)}
+                  placeholder="Örn: get the hang of it"
+                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl text-[15px] font-semibold outline-none"
+                  style={{ background: theme.surface, color: theme.ink, border: `1px solid ${theme.border}` }}
+                  required
+                />
+                <button
+                  type="button"
+                  disabled={translating}
+                  onClick={handleAutoTranslate}
+                  className="px-3.5 min-h-[44px] rounded-xl text-[13px] font-bold border-0 cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+                  style={{ background: theme.accentSoft, color: theme.accent }}
+                >
+                  <Sparkles size={14} /> {translating ? '...' : 'Çevir'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[12px] font-bold block" style={{ color: theme.mute }}>
+                Türkçe Anlamı
+              </label>
               <input
                 type="text"
-                value={formWord}
-                onChange={(e) => setFormWord(e.target.value)}
-                placeholder="Kelime"
-                className="flex-1 px-3 py-2 rounded-xl text-[14.5px] font-semibold outline-none"
+                value={formTr}
+                onChange={(e) => setFormTr(e.target.value)}
+                placeholder="Örn: elini alıştırmak, kavramak"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl text-[15px] font-medium outline-none"
                 style={{ background: theme.surface, color: theme.ink, border: `1px solid ${theme.border}` }}
                 required
               />
-              <button
-                type="button"
-                disabled={translating}
-                onClick={handleAutoTranslate}
-                className="px-3 py-2 rounded-xl text-[13px] font-bold border-0 cursor-pointer inline-flex items-center gap-1"
-                style={{ background: theme.accentSoft, color: theme.accent }}
-              >
-                <Sparkles size={13} /> {translating ? '...' : 'Çevir'}
-              </button>
             </div>
 
-            <input
-              type="text"
-              value={formTr}
-              onChange={(e) => setFormTr(e.target.value)}
-              placeholder="Türkçe anlam"
-              className="w-full px-3 py-2 rounded-xl text-[14.5px] font-medium outline-none"
-              style={{ background: theme.surface, color: theme.ink, border: `1px solid ${theme.border}` }}
-              required
-            />
+            <div className="space-y-1">
+              <label className="text-[12px] font-bold block" style={{ color: theme.mute }}>
+                Örnek Cümle (opsiyonel)
+              </label>
+              <input
+                type="text"
+                value={formExample}
+                onChange={(e) => setFormExample(e.target.value)}
+                placeholder="Bağlam içinde kullanım..."
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl text-[15px] font-medium outline-none"
+                style={{ background: theme.surface, color: theme.ink, border: `1px solid ${theme.border}` }}
+              />
+            </div>
 
-            <input
-              type="text"
-              value={formExample}
-              onChange={(e) => setFormExample(e.target.value)}
-              placeholder="Örnek cümle"
-              className="w-full px-3 py-2 rounded-xl text-[14px] font-medium outline-none"
-              style={{ background: theme.surface, color: theme.ink, border: `1px solid ${theme.border}` }}
-            />
-
-            <div className="grid grid-cols-4 gap-1.5 pt-0.5">
-              {LEVELS.map((lv) => (
-                <button
-                  key={lv}
-                  type="button"
-                  onClick={() => setFormLevel(lv)}
-                  className="f-mono py-1.5 rounded-xl text-[12.5px] border-0 cursor-pointer"
-                  style={{
-                    background: formLevel === lv ? theme.ink : theme.surface,
-                    color: formLevel === lv ? theme.bg : theme.ink,
-                  }}
-                >
-                  {lv}
-                </button>
-              ))}
+            <div className="space-y-1">
+              <span className="text-[12px] font-bold block" style={{ color: theme.mute }}>
+                Seviye
+              </span>
+              <div className="grid grid-cols-4 gap-1.5">
+                {LEVELS.map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    onClick={() => setFormLevel(lv)}
+                    className="f-mono min-h-[40px] py-1.5 rounded-xl text-[13px] border-0 cursor-pointer transition"
+                    style={{
+                      background: formLevel === lv ? theme.accent : theme.surface,
+                      color: formLevel === lv ? theme.accentInk : theme.ink,
+                    }}
+                  >
+                    {lv}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="pt-1.5 flex items-center justify-between gap-2">
               {editingItem ? (
-                <div className="flex items-center gap-1.5">
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onToggleStar(editingItem);
+                        setEditingItem((prev) =>
+                          prev ? { ...prev, pinnedForStory: !prev.pinnedForStory } : null
+                        );
+                      }}
+                      className="px-3.5 min-h-[44px] rounded-xl text-[13px] font-bold border-0 cursor-pointer inline-flex items-center gap-1.5"
+                      style={{
+                        background: editingItem.pinnedForStory ? theme.accentSoft : theme.surface,
+                        color: editingItem.pinnedForStory ? theme.accent : theme.ink,
+                      }}
+                    >
+                      <Star size={14} fill={editingItem.pinnedForStory ? 'currentColor' : 'none'} />
+                      Favori
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onDeleteWord(editingItem.id);
+                        setModalOpen(false);
+                      }}
+                      className="px-3.5 min-h-[44px] rounded-xl text-[13px] font-bold border-0 cursor-pointer inline-flex items-center gap-1.5"
+                      style={{ background: theme.surface, color: '#DC2626' }}
+                    >
+                      <Trash2 size={14} /> Sil
+                    </button>
+                  </div>
                   <button
-                    type="button"
-                    onClick={async () => {
-                      await onToggleStar(editingItem);
-                      setEditingItem((prev) =>
-                        prev ? { ...prev, pinnedForStory: !prev.pinnedForStory } : null
-                      );
-                    }}
-                    className="px-3 py-2 rounded-xl text-[13px] font-bold border-0 cursor-pointer inline-flex items-center gap-1"
-                    style={{
-                      background: editingItem.pinnedForStory ? theme.accentSoft : theme.surface,
-                      color: editingItem.pinnedForStory ? theme.accent : theme.ink,
-                    }}
+                    type="submit"
+                    className="px-6 min-h-[44px] rounded-full text-[14px] font-bold border-0 cursor-pointer"
+                    style={{ background: theme.accent, color: theme.accentInk }}
                   >
-                    <Star size={13} fill={editingItem.pinnedForStory ? 'currentColor' : 'none'} />
-                    Favori
+                    Kaydet
                   </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await onDeleteWord(editingItem.id);
-                      setModalOpen(false);
-                    }}
-                    className="px-3 py-2 rounded-xl text-[13px] font-bold border-0 cursor-pointer inline-flex items-center gap-1"
-                    style={{ background: theme.surface, color: '#DC2626' }}
-                  >
-                    <Trash2 size={13} /> Sil
-                  </button>
-                </div>
+                </>
               ) : (
-                <span />
+                <button
+                  type="submit"
+                  className="w-full min-h-[46px] rounded-full text-[15px] font-bold border-0 cursor-pointer"
+                  style={{ background: theme.accent, color: theme.accentInk }}
+                >
+                  Kelimeyi Kaydet
+                </button>
               )}
-
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-full text-[14px] font-bold border-0 cursor-pointer"
-                style={{ background: theme.accent, color: theme.accentInk }}
-              >
-                Kaydet
-              </button>
             </div>
           </form>
         </div>

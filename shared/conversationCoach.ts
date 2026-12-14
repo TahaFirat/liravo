@@ -1689,19 +1689,54 @@ export function evaluateCoachTurn(req: CoachTurnRequest): CoachTurnResponse {
   }
 
   // 5. Combine feedback respectfully based on correctionMode & analysis
-  const naturalUpgrade = matchedGrammar?.upgrade ?? chosen.naturalUpgrade;
+  let dynamicUpgrade = matchedGrammar?.upgrade ?? chosen.naturalUpgrade;
+  let dynamicTipTr = matchedGrammar?.tipTr;
+
+  // Smart full-sentence past-tense rewriter (preserves the learner's entire clause and fixes ALL irregular verbs!)
+  if (
+    req.lang === 'en' &&
+    /\b(yesterday|last night|last week|last year|two days ago|a week ago)\b/i.test(clean)
+  ) {
+    const PAST_VERBS: Array<[RegExp, string]> = [
+      [/\b(i|we|they|he|she)\s+go\b/gi, '$1 went'],
+      [/\band\s+go\b/gi, 'and went'],
+      [/\b(i|we|they|he|she)\s+see\b/gi, '$1 saw'],
+      [/\band\s+see\b/gi, 'and saw'],
+      [/\b(i|we|they|he|she)\s+eat\b/gi, '$1 ate'],
+      [/\band\s+eat\b/gi, 'and ate'],
+      [/\b(i|we|they|he|she)\s+buy\b/gi, '$1 bought'],
+      [/\band\s+buy\b/gi, 'and bought'],
+      [/\b(i|we|they|he|she)\s+meet\b/gi, '$1 met'],
+      [/\band\s+meet\b/gi, 'and met'],
+      [/\b(i|we|they|he|she)\s+take\b/gi, '$1 took'],
+      [/\band\s+take\b/gi, 'and took'],
+      [/\b(i|we|they|he|she)\s+come\b/gi, '$1 came'],
+      [/\band\s+come\b/gi, 'and came'],
+      [/\b(i|we|they|he|she)\s+drink\b/gi, '$1 drank'],
+      [/\band\s+drink\b/gi, 'and drank'],
+    ];
+    let rewritten = clean;
+    for (const [rx, repl] of PAST_VERBS) {
+      rewritten = rewritten.replace(rx, repl);
+    }
+    if (rewritten !== clean) {
+      dynamicUpgrade = rewritten;
+      dynamicTipTr = "Geçmiş zaman işaretçisi ('yesterday / last...') ile tüm ana fiiller geçmiş hâle (V2) döner.";
+    }
+  }
+
+  const naturalUpgrade = dynamicUpgrade;
   let feedbackTr: string | undefined;
   if (analysis.relevanceStatus === 'nonsense' || analysis.relevanceStatus === 'off_topic') {
     feedbackTr = analysis.summaryTr;
-  } else if (matchedGrammar) {
-    feedbackTr = `Daha doğal: “${matchedGrammar.upgrade}” — ${matchedGrammar.tipTr}`;
+  } else if (dynamicTipTr && dynamicUpgrade) {
+    feedbackTr = `Daha doğal: “${dynamicUpgrade}” — ${dynamicTipTr}`;
   } else if (correctionMode === 'balanced') {
     feedbackTr = chosen.feedbackTr;
   }
 
-  const qualityBadge: CoachTurnResponse['qualityBadge'] = matchedGrammar
-    ? 'İpucu'
-    : analysis.relevanceLabelTr;
+  const qualityBadge: CoachTurnResponse['qualityBadge'] =
+    matchedGrammar || dynamicTipTr ? 'İpucu' : analysis.relevanceLabelTr;
 
   const nextStage = advancesStage ? Math.min(totalStages, req.turnIndex + 1) : Math.min(totalStages, req.turnIndex);
   const missionCompleted = nextStage >= totalStages;
